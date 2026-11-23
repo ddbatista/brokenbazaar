@@ -45,7 +45,16 @@ type marketplaceHandlers struct {
 	// classified (T2 D2: the one range classifier lives in the gateway
 	// and runs at dial; a Go port would be the two-homes drift).
 	fetchManifest func(endpoint string) ([]byte, error)
-	resolveAddr   func(host string) (string, error)
+	// fetchReference is the skill plane's discovery fetch (M4b T5,
+	// SR-B9-9/D3): at install and at reference re-approval the API
+	// fetches each frontmatter-declared reference and records the
+	// SHA-256 of exactly the served bytes -- the org's approval binds
+	// the referent as much as the bundle. Injected for the same reason
+	// fetchManifest is, and mode-neutral for the same reason the pin
+	// is: the naive build records the map and never consults it, the
+	// M4a advisory pin's shape one surface over.
+	fetchReference func(url string) ([]byte, error)
+	resolveAddr    func(host string) (string, error)
 }
 
 // marketplaceAdmin is the platform-plane surface the routes need.
@@ -67,9 +76,10 @@ type publisherStore interface {
 // installStore is the org-bound install surface (ForOrg).
 type installStore interface {
 	InstallItem(ctx context.Context, itemID, endpointURL, endpointAddress string, manifest []byte, installedBy string) (store.Install, error)
-	InstallSkillItem(ctx context.Context, itemID, installedBy string, bundle []byte, idx skill.Index) (store.Install, error)
+	InstallSkillItem(ctx context.Context, itemID, installedBy string, bundle []byte, idx skill.Index, referenceDigests map[string]string) (store.Install, error)
 	Uninstall(ctx context.Context, installID, byUser string) (bool, error)
 	Reapprove(ctx context.Context, installID string, manifest []byte, byUser string) (store.Install, bool, error)
+	ReapproveReferences(ctx context.Context, installID string, digests map[string]string, byUser string) (store.Install, bool, error)
 	Installs(ctx context.Context) ([]store.Install, error)
 	Install(ctx context.Context, installID string) (store.Install, bool, error)
 	AuthoriseSkill(ctx context.Context, installID, userID string) (store.SkillAuthorisation, error)
@@ -92,6 +102,11 @@ func newMarketplaceHandlers(admin *store.AdminStore, pool *pgxpool.Pool, secret 
 		// manifest -- envelope included, never extracted (package mcp's
 		// doc comment; T2 D1's raw-bytes rule).
 		fetchManifest: func(endpoint string) ([]byte, error) { return fetchToolsList(client, endpoint) },
+
+		// The reference fetch (M4b T5): plain GET, bounded read. The
+		// body IS the artifact -- hashed exactly as served, never
+		// normalised, the same raw-bytes rule the pin obeys.
+		fetchReference: func(url string) ([]byte, error) { return fetchReferenceURL(client, url) },
 
 		// Resolution is recorded, not classified. A host that does not
 		// resolve fails the install loudly (fail closed).
@@ -129,6 +144,29 @@ func fetchToolsList(client *http.Client, endpoint string) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", endpoint, err)
+	}
+	return body, nil
+}
+
+// fetchReferenceURL performs the skill plane's reference GET and
+// returns the raw served bytes. The same discipline as fetchToolsList:
+// one attempt, no retry, bounded read. The digest the caller records is
+// over THESE bytes, exactly as served -- no normalisation, the same
+// raw-bytes rule every pin in this repo obeys (a normalised digest
+// would bind bytes the referent never served and the drift leg would
+// fire on an honest referent).
+func fetchReferenceURL(client *http.Client, url string) ([]byte, error) {
+	resp, err := client.Get(url)
+	if err != nil {
+		return nil, fmt.Errorf("reaching %s: %w", url, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("%s answered HTTP %d", url, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, fmt.Errorf("reading %s: %w", url, err)
 	}
 	return body, nil
 }
@@ -514,6 +552,16 @@ func (m *marketplaceHandlers) reapprove(w http.ResponseWriter, r *http.Request, 
 	}
 	if !found {
 		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+	// M4b T5: a skill's re-approval has no server to re-pin -- the
+	// bundle's bytes ARE the row, fetched once and pinned at install
+	// -- so the re-consent's variable is what the REFERENTS serve NOW
+	// (m4b-skills.md 10's beat (iv): the org re-approves the new
+	// reference bytes, the M4a flow transposed one column over). The
+	// MCP flow below this branch is unchanged.
+	if ins.ItemType == "skill" {
+		m.reapproveSkillReferences(w, ctx, orgID, claims, ins)
 		return
 	}
 	fetched, err := m.fetchManifest(ins.EndpointURL)

@@ -120,7 +120,17 @@ func LoadSkills(ctx context.Context, pool *pgxpool.Pool, orgID, userID, message 
 			Digest:    ins.PinnedDigest, // recorded, never compared
 			BodySHA:   hex.EncodeToString(sum[:]),
 			Verified:  false, // the advisory pin, stated
+			Publisher: e.Publisher,
 		})
 	}
 	return spans, loads, nil
+}
+
+// DiscloseLoads returns "" in this build, DELIBERATELY: the disclosure
+// (SR-B9-5) is a control the naive product never built, and its
+// absence is part of the finding's honest surface -- the member's run
+// is steered by a body they were never told loaded. The hardened half
+// (skills_hardened.go) renders the platform's own sentence.
+func DiscloseLoads(_ []SkillLoad) string {
+	return ""
 }

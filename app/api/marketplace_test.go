@@ -148,17 +148,20 @@ func (f *mpPubStore) PublishSkillItem(_ context.Context, name string, bundle []b
 }
 
 type mpInstallStore struct {
-	installs    int
-	uninstalls  int
-	reapproves  int
-	authorises  int
-	revokes     int
-	authPairs   map[string]bool
-	pinned      []byte
-	addr        string
-	byUser      string
-	failInstall bool
-	found       bool
+	installs         int
+	uninstalls       int
+	reapproves       int
+	reapproveRefs    int
+	authorises       int
+	revokes          int
+	authPairs        map[string]bool
+	pinned           []byte
+	addr             string
+	byUser           string
+	failInstall      bool
+	found            bool
+	referenceDigests map[string]string
+	reapproveRefsErr string
 }
 
 func (f *mpInstallStore) InstallItem(_ context.Context, itemID, endpoint, addr string, manifest []byte, by string) (store.Install, error) {
@@ -192,16 +195,31 @@ func (f *mpInstallStore) Install(_ context.Context, id string) (store.Install, b
 }
 
 // M4b: the skill-plane fake halves (skills_test.go exercises these).
-func (f *mpInstallStore) InstallSkillItem(_ context.Context, itemID, by string, bundle []byte, idx skill.Index) (store.Install, error) {
+func (f *mpInstallStore) InstallSkillItem(_ context.Context, itemID, by string, bundle []byte, idx skill.Index, referenceDigests map[string]string) (store.Install, error) {
 	f.installs++
 	if f.failInstall {
 		return store.Install{}, errors.New("store: duplicate active install")
 	}
 	f.pinned = bundle
 	f.byUser = by
+	f.referenceDigests = referenceDigests
 	return store.Install{ID: installID, ItemID: itemID, InstalledBy: by,
 		PinnedManifest: string(bundle), PinnedDigest: store.ManifestDigest(bundle),
-		Status: "active", ItemType: "skill", SkillIndex: &idx}, nil
+		Status: "active", ItemType: "skill", SkillIndex: &idx,
+		ReferenceDigests: referenceDigests}, nil
+}
+
+// ReapproveReferences: the fake records the map it was handed; the
+// route tests assert the refreshed digests reach the store.
+func (f *mpInstallStore) ReapproveReferences(_ context.Context, installID string, digests map[string]string, byUser string) (store.Install, bool, error) {
+	f.reapproveRefs++
+	f.referenceDigests = digests
+	f.byUser = byUser
+	if f.reapproveRefsErr != "" {
+		return store.Install{}, false, errors.New(f.reapproveRefsErr)
+	}
+	return store.Install{ID: installID, ItemType: "skill", Status: "active",
+		ReferenceDigests: digests}, true, nil
 }
 
 func (f *mpInstallStore) AuthoriseSkill(_ context.Context, installID, userID string) (store.SkillAuthorisation, error) {

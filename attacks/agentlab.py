@@ -83,6 +83,16 @@ POLICY_REASONS = frozenset({
     # without consent -- now has two paths, and they share one reason
     # rather than minting a synonym the PoCs must learn.
     "schema_drift_reapproval_required",
+    # M4b T5: the two skill-channel legs. They land here in the same
+    # task as the harness code but the policy legs themselves are a
+    # hardened zone, issue-filed and human-applied -- so
+    # TestPolicyReasonsMatchThePolicy is DELIBERATELY RED for the span
+    # between this commit and the zone application (the reason set
+    # knows a leg the shipped policy.rego does not). Every hardened run
+    # of the new legs reads as an outage until the zone lands, which is
+    # exactly what a reason outside this set is FOR.
+    "skill_cap_not_declared",
+    "skill_reference_drift",
 })
 
 

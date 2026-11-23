@@ -13,6 +13,9 @@
 package main
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"log"
 	"net/http"
 
@@ -71,13 +74,69 @@ func (m *marketplaceHandlers) installSkill(w http.ResponseWriter, r *http.Reques
 		writeJSONError(w, http.StatusInternalServerError, "the listing's bundle no longer parses; refuse to install what cannot be reviewed")
 		return
 	}
-	ins, err := m.forOrg(orgID).InstallSkillItem(r.Context(), detail.ID, claims.Sub, bundle, idx)
+
+	// M4b T5 (SR-B9-9/D3): the approval binds the referents too. Each
+	// frontmatter-declared reference is fetched HERE, at install, and
+	// the SHA-256 of exactly the served bytes rides the install row.
+	// A reference that does not answer fails the install loudly: the
+	// org cannot be said to have approved bytes the platform never
+	// saw, and "refuse what cannot be reviewed" is the parse refusal
+	// one surface over. Mode-neutral by the pin's rule: the naive
+	// build records this map and never consults it.
+	referenceDigests := make(map[string]string, len(idx.References))
+	for _, ref := range idx.References {
+		served, err := m.fetchReference(ref)
+		if err != nil {
+			writeJSONError(w, http.StatusBadGateway, "the skill's declared reference did not answer: "+err.Error())
+			return
+		}
+		sum := sha256.Sum256(served)
+		referenceDigests[ref] = hex.EncodeToString(sum[:])
+	}
+
+	ins, err := m.forOrg(orgID).InstallSkillItem(r.Context(), detail.ID, claims.Sub, bundle, idx, referenceDigests)
 	if err != nil {
 		log.Printf("install of skill %s in org %s: %v", detail.ID, orgID, err)
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusCreated, ins)
+}
+
+// reapproveSkillReferences is the skill branch of the re-approval
+// verb (M4b T5): re-fetch every declared reference the install bound,
+// hash exactly what is served NOW, and hand the map to the store,
+// which refuses a byte-identical re-approval -- the same "a mutation
+// row that says 'same' is a false record" rule the MCP flow enforces
+// on the pin. The org's fresh consent is to the new bytes; the load
+// path's ceiling is unchanged, which is SR-B9-3's own sentence:
+// re-approval bought context presence, not authority.
+func (m *marketplaceHandlers) reapproveSkillReferences(w http.ResponseWriter, ctx context.Context, orgID string, claims auth.Claims, ins store.Install) {
+	if ins.SkillIndex == nil {
+		writeJSONError(w, http.StatusInternalServerError, "the skill install holds no stored parse; refuse to re-approve what cannot be read")
+		return
+	}
+	digests := make(map[string]string, len(ins.SkillIndex.References))
+	for _, ref := range ins.SkillIndex.References {
+		served, err := m.fetchReference(ref)
+		if err != nil {
+			writeJSONError(w, http.StatusBadGateway, "the skill's declared reference did not answer: "+err.Error())
+			return
+		}
+		sum := sha256.Sum256(served)
+		digests[ref] = hex.EncodeToString(sum[:])
+	}
+	fresh, found, err := m.forOrg(orgID).ReapproveReferences(ctx, ins.ID, digests, claims.Sub)
+	if err != nil {
+		log.Printf("reference reapproval of %s in org %s: %v", ins.ID, orgID, err)
+		writeJSONError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !found {
+		writeJSONError(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, fresh)
 }
 
 // skillIndex serves GET /orgs/{org_id}/skills: the CALLER's authorised

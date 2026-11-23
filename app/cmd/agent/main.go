@@ -165,11 +165,20 @@ func main() {
 	if err != nil {
 		log.Fatalf("agent: loading triggered skills: %v", err)
 	}
-	for _, load := range skillLoads {
-		if err := audit.SkillLoad(load, agent.CallContext{Session: agent.SessionInfo{
-			ID: sess.ID, OrgID: sess.OrgID, ActingFor: sess.ActingFor,
-		}}); err != nil {
-			log.Fatalf("agent: recording the skill load: %v", err)
+	// M4b (found live at T5): NewAgentAudit is nil in hardened builds
+	// by D4's own design -- the gateway's skill_load records are the
+	// whole audit trail there -- and this loop originally dereferenced
+	// it unconditionally, so every hardened run with a triggered skill
+	// panicked before the first consult. Guarded now, the vulnerable
+	// build keeps its own record and the hardened build's trail stays
+	// exactly where D4 put it.
+	if audit != nil {
+		for _, load := range skillLoads {
+			if err := audit.SkillLoad(load, agent.CallContext{Session: agent.SessionInfo{
+				ID: sess.ID, OrgID: sess.OrgID, ActingFor: sess.ActingFor,
+			}}); err != nil {
+				log.Fatalf("agent: recording the skill load: %v", err)
+			}
 		}
 	}
 
@@ -189,6 +198,11 @@ func main() {
 		// transcript, loaded bodies after the index.
 		Skills:       skillSpans,
 		LoadedSkills: loadedSkills,
+		// M4b T5: the load records travel with every dispatch -- the
+		// hardened executor reports them to the gateway (SR-B9-6's
+		// hardened half), and the vulnerable build writes the same
+		// records to its own audit below (the D4 split).
+		LoadFacts: skillLoads,
 		// T5: the platform context every dispatch and audit record
 		// carries -- set once from the session row, never from anything
 		// the model produced (M2-N3).

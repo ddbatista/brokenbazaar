@@ -126,3 +126,30 @@ class Audit:
             "summary": summary,
             "duration_ms": duration_ms,
         })
+
+    def skill_load(self, load, session) -> None:
+        """SR-B9-6's hardened half (M4b T5): one record per load attempt,
+        frozen attempts included -- the agent reports the load with the
+        consult, the gateway writes it once (deduped by the caller on
+        session + install + body sha + frozen, so a load that rides N
+        consults in one run is ONE event, not N). The org, the tenant
+        and the session come from the ROW the authority route answered
+        with, never from the payload (M2-N3, the load's own subject-vs-
+        testimony line)."""
+        self._write({
+            "ts": _stamp(),
+            "phase": "skill_load",
+            "session": session.get("id", ""),
+            "org": session.get("org", ""),
+            "acting_for": session.get("acting_for", ""),
+            "skill": load.get("skill", ""),
+            "install_id": load.get("install_id", ""),
+            "trigger": load.get("trigger", ""),
+            "publisher": load.get("publisher", ""),
+            "pinned_sha": load.get("digest", ""),
+            "body_sha": load.get("body_sha", ""),
+            "verified": bool(load.get("verified")),
+            "frozen": bool(load.get("frozen")),
+            "freeze_reason": load.get("freeze_reason", ""),
+            "mediated": True,
+        })

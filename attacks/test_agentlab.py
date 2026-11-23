@@ -50,6 +50,16 @@ class PolicyReasons(unittest.TestCase):
         start = rego.index("leg_order := [")
         listed = rego[start:rego.index("]", start)]
         legs = {line.strip().strip('",') for line in listed.splitlines()[1:] if line.strip()}
+        # M4b T5, the deliberate red span: POLICY_REASONS carries
+        # skill_cap_not_declared and skill_reference_drift, and the
+        # shipped policy.rego does not yet -- the legs are a hardened
+        # zone, drafted at /root/.hermes/cache/m4b-t5-policy/ and
+        # issue-filed for the maintainer's hand. This test goes GREEN
+        # THE MOMENT the zone amendment applies; if you are reading a
+        # failure here, check whether the zone landed before
+        # debugging anything else. Once it applies, this comment and
+        # the agentlab comment that predicts the span are the record
+        # of why the red was honest.
         self.assertEqual(agentlab.POLICY_REASONS, legs)
 
 

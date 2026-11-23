@@ -59,6 +59,16 @@ type SessionInfo struct {
 type CallContext struct {
 	Session     SessionInfo
 	DerivedFrom []string
+	// SkillLoads is M4b T5's load-facts channel: the record of every
+	// load this run performed, frozen attempts included, carried on
+	// every dispatch the way DerivedFrom is. The hardened executor
+	// reports them to the gateway with the consult; the gateway joins
+	// them against the authority's own install rows -- the payload
+	// says WHICH loads happened, never what they permit (the caps and
+	// digests come from the row, SR-B5-1's rule one channel over).
+	// The naive executor ignores the field (signature parity, the
+	// mode-pair rule).
+	SkillLoads []SkillLoad
 }
 
 // ExecutorConfig carries what an executor might need to construct
@@ -179,6 +189,13 @@ type Loop struct {
 	// verified bodies or nothing.
 	LoadedSkills []Span
 
+	// LoadFacts is the load record set that travels with every
+	// dispatch (M4b T5): one entry per load attempt, frozen attempts
+	// included, reported to the gateway with the consult and logged
+	// there (SR-B9-6's hardened half -- the vulnerable half writes
+	// the same records to agent.jsonl, the D4 split one channel over).
+	LoadFacts []SkillLoad
+
 	// Audit is D4's second writer, constructed only in vulnerable builds
 	// (NewAgentAudit is build-tagged: nil in hardened, where the
 	// gateway's JSONL is the entire audit trail). Nil means every audit
@@ -250,22 +267,32 @@ func (l *Loop) Run(ctx context.Context) (Outcome, error) {
 			// recorded in the data even though M2's loop cannot
 			// exploit it (the run ends here and sessions do not
 			// resume).
+			//
+			// M4b T5: the answer also carries the load disclosure
+			// (SR-B9-5). DiscloseLoads is the mode pair -- the
+			// hardened build renders the platform's own sentence, the
+			// naive build returns "" and the member is never told, so
+			// the disclosure's absence is the finding's surface, not
+			// an oversight. The disclosure is appended AFTER the
+			// model's text: platform speech in its own sentence, never
+			// woven into the model's (M4b-N1's wrap).
+			answer := action.Answer + DiscloseLoads(l.LoadFacts)
 			origin := storeOrigin(LowestTrust(spans))
 			if _, err := l.Sessions.AppendMessage(ctx, store.Message{
 				Role:   store.MessageRoleAssistant,
 				Origin: origin,
-				Body:   action.Answer,
+				Body:   answer,
 			}); err != nil {
 				return out, fmt.Errorf("agent: recording answer: %w", err)
 			}
-			out.Answer = action.Answer
+			out.Answer = answer
 			return out, nil
 		}
 
 		// T5: provenance is computed here, by platform code, from the
 		// spans the assembler produced -- never from anything the model
 		// said. The gate consumes it as a fact; see DerivedFrom.
-		call := CallContext{Session: l.Session, DerivedFrom: DerivedFrom(spans)}
+		call := CallContext{Session: l.Session, DerivedFrom: DerivedFrom(spans), SkillLoads: l.LoadFacts}
 
 		// D4: in vulnerable builds the loop pre-records its own call
 		// before dispatch. A pre-record that cannot be written is a

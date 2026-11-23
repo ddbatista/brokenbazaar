@@ -354,7 +354,11 @@ func main() {
 		log.Fatalf("seed: acme member lookup: %v (ok=%v)", err, ok)
 	}
 	acmeStore := store.ForOrg(pool, acmeOrgID)
-	skillInstall, err := acmeStore.InstallSkillItem(ctx, skillItem.ID, acmeAdmin.ID, []byte(skill.ExampleBundle), skillIdx)
+	// The ExampleBundle declares no references, so the reference bind
+	// records the empty map -- the honest record for a referent-free
+	// skill (migration 006's rule: no union shapes, an empty bind for
+	// an empty declaration).
+	skillInstall, err := acmeStore.InstallSkillItem(ctx, skillItem.ID, acmeAdmin.ID, []byte(skill.ExampleBundle), skillIdx, map[string]string{})
 	if err != nil {
 		log.Fatalf("seed: %v", err)
 	}

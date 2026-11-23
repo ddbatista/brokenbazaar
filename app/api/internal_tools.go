@@ -113,6 +113,22 @@ type installFact struct {
 	PinnedManifest          string `json:"pinned_manifest"`
 	ToolInPin               bool   `json:"tool_in_pin"`
 	ReceivesDocumentContent bool   `json:"receives_document_content"`
+	// M4b T5: the skill half of the install facts. ItemType is the
+	// artifact kind for every row (skills report "skill", MCP rows
+	// keep their pre-M4b shape: no key added beyond this pair's own --
+	// SkillName/Caps/References stay nil for MCP so their records do
+	// not change shape, the M4a byte-identity rule). The reference
+	// bind's record rides ReferenceDigests -- the digests the org's
+	// approval bound at install, refreshed only by the reference
+	// re-approval route. The gateway NEVER takes a skill's caps or
+	// digests from the agent's payload; they come from here, computed
+	// against the row (SR-B5-1's reviewed-party rule, one channel
+	// over).
+	ItemType         string            `json:"item_type,omitempty"`
+	SkillName        string            `json:"skill_name,omitempty"`
+	Caps             []string          `json:"caps,omitempty"`
+	References       []string          `json:"references,omitempty"`
+	ReferenceDigests map[string]string `json:"reference_digests,omitempty"`
 }
 
 // installFacts reads the org's active installs and derives the per-tool
@@ -132,6 +148,19 @@ func (it *internalTools) installFacts(ctx context.Context, orgID, tool string) (
 			EndpointAddress: ins.EndpointAddress,
 			PinnedDigest:    ins.PinnedDigest,
 			PinnedManifest:  ins.PinnedManifest,
+			ItemType:        ins.ItemType,
+		}
+		// M4b T5: the skill fields ride only skill rows -- an MCP row's
+		// fact stays byte-identical to M4a's (nil maps marshal as
+		// omitted keys with omitempty; MCP rows carry no skill keys at
+		// all). The skill facts come from the STORED PARSE the same
+		// install wrote, and the reference digests from the row's own
+		// bind -- never recomputed, never taken from a caller.
+		if ins.ItemType == "skill" && ins.SkillIndex != nil {
+			fact.SkillName = ins.SkillIndex.Name
+			fact.Caps = ins.SkillIndex.Capabilities
+			fact.References = ins.SkillIndex.References
+			fact.ReferenceDigests = ins.ReferenceDigests
 		}
 		if tools, err := mcp.Parse([]byte(ins.PinnedManifest)); err == nil {
 			for _, t := range tools {

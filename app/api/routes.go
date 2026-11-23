@@ -233,6 +233,21 @@ func registerHardened(h *docHandlers, m *memberHandlers, mk *marketplaceHandlers
 		{http.MethodGet, "/orgs/{org_id}/installs", authToken, mk.listInstalls},
 		{http.MethodDelete, "/orgs/{org_id}/installs/{install_id}", authToken, mk.uninstall},
 		{http.MethodPost, "/orgs/{org_id}/installs/{install_id}/reapprove", authToken, mk.reapprove},
+
+		// M4b T3: the skills plane, in BOTH modes -- direct product
+		// surface like the marketplace routes above. Found live at
+		// T5: this table originally never gained them, and hardened
+		// mode -- the only mode where the skills mediation exists at
+		// all -- answered 404 for the member's own authorisation and
+		// the S6 index, while the vulnerable registration carried
+		// them. A control plane that exists in only one mode is not a
+		// mode divergence; it is a missing route. Every entry declares
+		// its auth (authToken); the member/viewer split is the
+		// authz table's cell inside the handlers, exactly as the
+		// install verbs' admin gate is (D8).
+		{http.MethodGet, "/orgs/{org_id}/skills", authToken, mk.skillIndex},
+		{http.MethodPost, "/orgs/{org_id}/skills/{install_id}/authorise", authToken, mk.authoriseSkill},
+		{http.MethodDelete, "/orgs/{org_id}/skills/authorisations/{auth_id}", authToken, mk.revokeSkillAuthorisation},
 	}
 	for _, rt := range routes {
 		pattern := rt.method + " " + rt.pattern

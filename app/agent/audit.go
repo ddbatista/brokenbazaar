@@ -152,17 +152,20 @@ func (a *AgentAudit) Post(id, outcome, summary string, durationMs int64) error {
 // channel delivered without a single load.
 func (a *AgentAudit) SkillLoad(load SkillLoad, call CallContext) error {
 	return a.write(map[string]any{
-		"ts":         auditStamp(),
-		"phase":      "skill_load",
-		"session":    call.Session.ID,
-		"acting_for": call.Session.ActingFor,
-		"org":        call.Session.OrgID,
-		"skill":      load.SkillName,
-		"install_id": load.InstallID,
-		"trigger":    load.Trigger,
-		"pinned_sha": load.Digest,
-		"loaded_sha": load.BodySHA,
-		"verified":   load.Verified,
-		"mediated":   false,
+		"ts":            auditStamp(),
+		"phase":         "skill_load",
+		"session":       call.Session.ID,
+		"acting_for":    call.Session.ActingFor,
+		"org":           call.Session.OrgID,
+		"skill":         load.SkillName,
+		"install_id":    load.InstallID,
+		"trigger":       load.Trigger,
+		"publisher":     load.Publisher,
+		"pinned_sha":    load.Digest,
+		"loaded_sha":    load.BodySHA,
+		"verified":      load.Verified,
+		"frozen":        load.Frozen,
+		"freeze_reason": load.FreezeReason,
+		"mediated":      false,
 	})
 }

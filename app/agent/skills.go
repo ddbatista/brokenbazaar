@@ -25,6 +25,14 @@ type SkillLoad struct {
 	Digest    string // the install row's pinned digest -- recorded, not consulted, in the naive build
 	BodySHA   string // sha256 of the bytes actually loaded, always computed and always recorded
 	Verified  bool   // whether those two agreed at load time
+	// M4b T5 (D2/D4): the disclosure's and the audit's own fields --
+	// the publisher's display name (M4b-N1's quoted form), the frozen
+	// state for a load the drift check refused, and the reason a
+	// frozen load names. Frozen rides the record rather than a second
+	// event shape: one load attempt, one row, whatever its outcome.
+	Publisher    string
+	Frozen       bool
+	FreezeReason string
 }
 
 // matchTrigger is the platform's deterministic S7: after the trigger's

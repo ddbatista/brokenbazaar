@@ -124,10 +124,21 @@ func (s *PublisherStore) PublishSkillItem(ctx context.Context, name string, bund
 //
 // The install_changes row is the same three-state audit 004 defined:
 // 'installed' with before NULL and after = the pinned bytes.
-func (s *OrgStore) InstallSkillItem(ctx context.Context, itemID, installedBy string, bundle []byte, idx skill.Index) (Install, error) {
+func (s *OrgStore) InstallSkillItem(ctx context.Context, itemID, installedBy string, bundle []byte, idx skill.Index, referenceDigests map[string]string) (Install, error) {
 	indexJSON, err := json.Marshal(idx)
 	if err != nil {
 		return Install{}, fmt.Errorf("store: marshalling skill index: %w", err)
+	}
+	// M4b T5: the reference bind rides the install transaction, the
+	// same way skill_index does -- the digests the CALLER established
+	// by fetching each declared reference at install time (the API's
+	// job; the store never dials) are committed with the pin they
+	// belong to, so no install exists whose approval did not also
+	// bind its referents (SR-B9-9). An empty map is the honest record
+	// for a skill that declares no references.
+	refsJSON, err := json.Marshal(referenceDigests)
+	if err != nil {
+		return Install{}, fmt.Errorf("store: marshalling reference digests: %w", err)
 	}
 	install := Install{
 		ID:              NewID(),
@@ -141,6 +152,7 @@ func (s *OrgStore) InstallSkillItem(ctx context.Context, itemID, installedBy str
 		Status:          "active",
 		ItemType:        "skill",
 	}
+	install.ReferenceDigests = referenceDigests
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Install{}, fmt.Errorf("store: beginning skill install for org %s: %w", s.orgID, err)
@@ -149,10 +161,10 @@ func (s *OrgStore) InstallSkillItem(ctx context.Context, itemID, installedBy str
 
 	err = tx.QueryRow(ctx,
 		`INSERT INTO installs (id, org_id, item_id, installed_by, pinned_manifest, pinned_digest,
-		                       endpoint_url, endpoint_address, item_type, skill_index)
-		 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, '', '', 'skill', $7::jsonb)
+		                       endpoint_url, endpoint_address, item_type, skill_index, reference_digests)
+		 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5, $6, '', '', 'skill', $7::jsonb, $8::jsonb)
 		 RETURNING installed_at`,
-		install.ID, s.orgID, itemID, installedBy, install.PinnedManifest, install.PinnedDigest, string(indexJSON),
+		install.ID, s.orgID, itemID, installedBy, install.PinnedManifest, install.PinnedDigest, string(indexJSON), string(refsJSON),
 	).Scan(&install.InstalledAt)
 	if err != nil {
 		return Install{}, fmt.Errorf("store: installing skill %s for org %s: %w", itemID, s.orgID, err)

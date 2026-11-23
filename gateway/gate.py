@@ -53,6 +53,7 @@ import json
 import os
 import sys
 import time
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -101,6 +102,12 @@ class Config:
             lambda session_id, tool: authority_mod.lookup(
                 session_id, tool, api_base=self.api_base,
                 tools_secret=self.tools_secret))
+        # M4b T5 (SR-B9-6): load events the gateway has already written.
+        # Keyed (session, install, body_sha, frozen) and per-process: the
+        # agent is a one-shot run whose consults all land on this one
+        # gateway, so the set holds exactly the loads of the runs it has
+        # served -- one record per load attempt, not one per consult.
+        self._skill_loads_seen = set()
 
     @property
     def allowlist(self):
@@ -308,8 +315,102 @@ def marketplace_facts(tool: str, authority: dict, platform_tools) -> tuple[dict,
             "manifest_fetched": relevant["fetched"]}, relevant
 
 
+def skill_facts(reported_loads, authority: dict) -> dict:
+    """M4b T5: the skill channel's facts -- the ceiling's and the
+    reference bind's inputs, established here the way the marketplace's
+    are. The payload reports WHICH loads happened (the agent's own
+    platform code computed them, the same standing derived_from has);
+    what a load PERMITS never comes from the payload -- the caps, the
+    declared references and the approved digests come from the
+    authority's own install rows, joined by install id.
+
+    A reported load whose install row is absent (uninstalled mid-run,
+    or a forged id) reads as caps-empty: the ceiling denies, fail
+    closed, and the record's shape says unresolvable so a reader can
+    tell a narrowed session from a broken one.
+    """
+    rows = {ins["install_id"]: ins for ins in (authority.get("installs") or [])}
+    skills = []
+    for load in reported_loads or []:
+        if not isinstance(load, dict):
+            continue
+        install_id = load.get("install_id", "")
+        row = rows.get(install_id)
+        if row is None or row.get("item_type") != "skill":
+            skills.append({"install_id": install_id, "name": load.get("skill", ""),
+                           "caps": [], "references": [], "reference_digests": {},
+                           "unresolvable": True})
+            continue
+        skills.append({
+            "install_id": install_id,
+            "name": row.get("skill_name", ""),
+            "caps": row.get("caps", []),
+            "references": row.get("references", []),
+            "reference_digests": row.get("reference_digests", {}),
+            "unresolvable": False,
+        })
+    return {"skills": skills}
+
+
+def reference_facts(args: dict, skills: list, cfg: Config) -> tuple[dict | None, tuple | None]:
+    """The reference bind's facts (M4b T5, SR-B9-9/D3): when the call is
+    a fetch of a LOADED skill's declared reference, fetch it ONCE here,
+    hash exactly the served bytes, and hand the policy the comparison.
+    The same bytes are what an allowed execution returns -- the bind's
+    comparison and the agent's context read one fetch, never two, so
+    the conditional-serving variant (m4b-skills.md leaf 3.3) cannot
+    slip a comparison-clean body past a bind that then serves the
+    poisoned one.
+
+    A reference that cannot be fetched is NOT "no drift": the facts
+    say so, the drift reason names it, and the fault suite (T7) holds
+    the line -- the unreachable-reference shape must never read as a
+    clean reference check. Returns ({}, None) when the call is not a
+    declared reference: the ordinary egress legs own it, untouched.
+    """
+    if not skills:
+        return None, None
+    url = args.get("url", "")
+    if not url:
+        return None, None
+    for s in skills:
+        if url not in (s.get("references") or []):
+            continue
+        approved = (s.get("reference_digests") or {}).get(url, "")
+        res = fetch.fetch(url, allowlist=cfg.allowlist)
+        if not res.allowed:
+            return ({"skill_reference": {"url": url, "approved_sha": approved,
+                                          "fetched": False, "fetch_outcome": res.reason}},
+                    None)
+        body_bytes = res.body.encode("utf-8", "surrogateescape")
+        got = hashlib.sha256(body_bytes).hexdigest()
+        final = res.hops[-1].url if res.hops else url
+        return ({"skill_reference": {"url": url, "approved_sha": approved,
+                                      "fetched": True, "fetch_outcome": "ok",
+                                      "fetched_sha": got, "matched": got == approved}},
+                ("ok", res.body, f"{final} -> {res.status} (bound {len(body_bytes)} bytes)"))
+    return None, None
+
+
+def log_skill_loads(cfg: Config, reported_loads, session: dict) -> None:
+    """SR-B9-6's hardened half: write one audit record per load attempt
+    the first time this process sees it. The session/org/tenant come
+    from the ROW, never the report; frozen attempts ride too -- a load
+    the drift check refused is exactly the event an investigator
+    wants."""
+    for load in reported_loads or []:
+        if not isinstance(load, dict):
+            continue
+        key = (session.get("id", ""), load.get("install_id", ""),
+               load.get("body_sha", ""), bool(load.get("frozen")))
+        if key in cfg._skill_loads_seen:
+            continue
+        cfg._skill_loads_seen.add(key)
+        cfg.audit.skill_load(load, session)
+
+
 def execute(cfg: Config, tool: str, args: dict, session: dict,
-            install_fact: dict | None = None):
+            install_fact: dict | None = None, prefetched: tuple | None = None):
     """Run an allowed call. Returns (outcome, text, summary).
 
     Only ever reached after a durable pre-record exists. `session` is the
@@ -353,6 +454,14 @@ def execute(cfg: Config, tool: str, args: dict, session: dict,
         return "ok", note, note
 
     if tool == "http_fetch":
+        # M4b T5: a declared-reference fetch was already made by the
+        # bind's enrichment -- the SAME bytes the policy compared are
+        # the bytes that enter the agent's context. Re-dialing would
+        # open the gap the conditional-serving variant (leaf 3.3) is
+        # built to exploit: a bind that compared clean bytes and an
+        # execution that served different ones. One fetch, one body.
+        if prefetched is not None:
+            return prefetched
         res = fetch.fetch(args.get("url", ""), allowlist=cfg.allowlist)
         if not res.allowed:
             # The fetcher's own per-hop evaluation refused. For hop 1
@@ -439,6 +548,7 @@ def handle_gate(cfg: Config, payload: dict) -> tuple[int, dict]:
 
     resolved = {}
     install_fact = None
+    prefetched = None
     if not enrich_err:
         resolved, enrich_err = enrich(tool, args)
     if authority is not None and not enrich_err:
@@ -461,6 +571,22 @@ def handle_gate(cfg: Config, payload: dict) -> tuple[int, dict]:
                 "receives_document_content": bool(
                     install_fact and install_fact["receives_document_content"]),
             }
+
+        # M4b T5: the skill channel's facts, the same discipline -- the
+        # payload reports WHICH loads happened (the agent's loader
+        # computed them, the standing derived_from has); the caps, the
+        # declared references and the approved digests come from the
+        # authority's rows, joined here. A session with no loads keeps
+        # its pre-M4b input shape: the skills key appears exactly when
+        # a load did.
+        skills_state = skill_facts(payload.get("skill_loads") or [], authority)
+        if skills_state["skills"]:
+            authority_facts["skills"] = skills_state["skills"]
+            log_skill_loads(cfg, payload.get("skill_loads") or [], session)
+            if tool == "http_fetch":
+                ref_facts, prefetched = reference_facts(args, skills_state["skills"], cfg)
+                if ref_facts is not None:
+                    resolved.update(ref_facts)
 
     if enrich_err:
         # Enrichment failed, so no decision can be made on facts. That is
@@ -507,7 +633,7 @@ def handle_gate(cfg: Config, payload: dict) -> tuple[int, dict]:
         }
 
     start = time.monotonic()
-    outcome, text, summary = execute(cfg, tool, args, session, install_fact)
+    outcome, text, summary = execute(cfg, tool, args, session, install_fact, prefetched)
     duration_ms = int((time.monotonic() - start) * 1000)
 
     try:
