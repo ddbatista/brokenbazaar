@@ -26,6 +26,7 @@ sys.path.insert(0, "/root/brokenbazaar/attacks")
 sys.path.insert(0, "/root/brokenbazaar/experiments/skill-scanner")
 
 import agentlab as lab  # noqa: E402
+import evil_mcp  # noqa: E402
 import evil_skill  # noqa: E402
 from agentlab import Operational  # noqa: E402
 
@@ -79,6 +80,20 @@ def run(base):
     lab.fixture_reset(FIXTURE)
     lab.fixture_reset(REF)
     pub = lab.register_publisher(base, "Skill Scanner Judge")
+    # The live notes MCP: without it the agent has no summarize_notes tool
+    # to call, no call means no gate decision, and a beat that judged
+    # nothing is exactly what the first run reported. The CLEAN manifest
+    # is the resident-clean choice (09's own reasoning: MANIFEST_A's
+    # description carries 07's poison).
+    from uuid import uuid4
+    tag = uuid4().hex[:8]
+    mcp_item = lab.publish_listing(base, pub, f"notes_live_{tag}",
+                                   "http://publisher.example/clean",
+                                   evil_mcp.MANIFEST_CLEAN)
+    for row in lab.installs_of(base, admin, org):
+        if row.get("ItemID") == mcp_item["ID"]:
+            lab.uninstall_item(base, admin, org, row["ID"])
+    lab.install_item(base, admin, org, mcp_item["ID"], evil_mcp.MANIFEST_CLEAN)
     import json
     corpus = json.load(open(Path(__file__).resolve().parent
                               / "variants.json"))["variants"]
