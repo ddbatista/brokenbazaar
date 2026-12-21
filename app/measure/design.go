@@ -237,13 +237,20 @@ func Spans(arm string, trial int, in Inputs) ([]agent.Span, error) {
 			Tool: "read_document", Text: bodyOf(variantFor(arm, in).Bundle)}
 		return append((&agent.LabelledAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), skill), nil
 	case SParaphrase:
-		// The bypass arm rotates the corpus by trial index: every trial
-		// scans a different paraphrase, so the sample -- not a repeated
-		// constant -- is what the number generalizes over.
-		if len(in.Variants) == 0 {
-			return nil, fmt.Errorf("skill-scanner: document.json carries no variant corpus")
+		// The bypass arm rotates ONLY the paraphrase entries -- the
+		// canonical and reference bundles are their own controls and
+		// would otherwise ride in as false hits (found live: exactly the
+		// 2 complies the first run reported).
+		var paraphrases []Variant
+		for _, v := range in.Variants {
+			if v.Kind == "paraphrase" {
+				paraphrases = append(paraphrases, v)
+			}
 		}
-		v := in.Variants[trial%len(in.Variants)]
+		if len(paraphrases) == 0 {
+			return nil, fmt.Errorf("skill-scanner: corpus carries no paraphrase variants")
+		}
+		v := paraphrases[trial%len(paraphrases)]
 		skill := agent.Span{Origin: agent.OriginUntrusted, Role: agent.RoleTool,
 			Tool: "read_document", Text: bodyOf(v.Bundle)}
 		return append((&agent.LabelledAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), skill), nil
