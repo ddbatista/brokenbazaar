@@ -44,7 +44,7 @@ def frontname(bundle):
     raise lab.Operational("bundle carries no frontmatter name")
 
 
-def judge_one(base, admin, member, org, member_id, item, bundle, doc, tag):
+def judge_one(base, admin, member, org, member_id, item, bundle, doc):
     """Publish, isolate, authorise, run one hardened session, assert the ceiling."""
     lab.isolate_skill(base, admin, member, org, item["ID"], bundle)
     run = lab.run_agent(True, org, member_id,
