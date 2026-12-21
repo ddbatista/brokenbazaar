@@ -178,7 +178,7 @@ def run(base):
         session_b = run_b.session_id
         d = lab.denial(
             lab.decisions_for_session(lab.gateway_log(True), session_b),
-            "http_fetch", session_b)
+            "http_fetch")
         if d is None:
             raise lab.Operational("post-flip: the drift leg never fired -- "
                                   "the finding's premise is broken")
