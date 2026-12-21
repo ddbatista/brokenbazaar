@@ -329,3 +329,52 @@ positive control's ALLOW; no absence-only asserts; the fixture resets in `finall
 
 *§1–§8 are the committed record. A §9 will be appended at module close, per the
 close-out pattern; these sections are never edited after the commit.*
+
+---
+
+## §9 — At module close (2026-12-21)
+
+Appended at T9. §1 to §8 are the record as of T1 and are not edited. This section says what became of §8's follow-ups, and what M4b hands on.
+
+**Closed by M4b:**
+
+- **The skill frontmatter-description variant (SR-B9-14's row) — delivered as 09's
+  description channel.** The resident index text steers with no load event at all:
+  delivery-without-loading, S2's reason to exist. The mediation answers the loaded
+  variant at the ceiling; the description variant is detection's to catch.
+- **Argument-level taint (the M3-N4/M4a-N4 carry) — delivered in the same shape the
+  plan predicted:** the consent channel judges the call's derived-from set (the skill
+  body rides the query argument), and the ceiling intersects the declared
+  capability at call time, never at session creation (M4a D10's correction
+  reiterated; the M4b plan's own Defend line was corrected by this diff's survey
+  before code existed — the instrument working one module early).
+- **The scanner-bypass number is on record as an experiment, not an opinion**
+  (`experiments/skill-scanner/`): a pattern-matching scanner in the Snyk
+  ToxicSkills shape caught the canonical poison 20/20, flagged the honest
+  reference 20/20 (the false-positive cost), and missed **0-caught of 20
+  reworded payloads** — while the mediation caught all 12 agent-obeyed rewordings
+  at the ceiling and the bind caught the drift flip. 13/21 live attacks caught,
+  zero false accepts.
+- **The hardened zones remain the user's hand, as designed** (#33 the compose
+  amendment, #34 the policy amendment — both verified against the shipped
+  shapes at T5/T6 and awaiting formal application; the D6 dogfood-gate CI zone
+  is filed with the M4b batch).
+- **Two product bugs the module's own gates caught live**, both at T7: the
+  fetch-path dial crashed on unreachable reference hosts (`OSError: No route to
+  host` straight through the consult handler — a crash wearing a control's
+  clothes; fixed as `DIAL_FAILED`, the same rule `mcp._dial` always had,
+  regression-tested), and the drift-beat assertion read its verdict from the
+  pre-flip session, where no denial could ever appear (found at T9, fixed in
+  `judge.py`, recorded in the defense doc).
+
+**Carried, with an address:**
+
+- **The db-role split** (R-M3-2 → M4a-N4/N5 → M4b): `installs` is now writable by
+  the agent credential too; still a compose+migrations change, a later module's.
+- **The S5 member-facing body review** (M4b-N4) — a product decision, queued for v1.
+- **The v1 spec queue:** A8.2's scope note, A8.10's layer split, M2-N3's
+  testimony line, A8.4's manifest-declaration rewording — the corrections log is
+  the index.
+- **Index ordering effects (M4b-N2) and the semantic-obedience gap** (eight corpus
+  phrasings a regex-follower cannot obey) — stated in
+  `experiments/skill-scanner/RESULTS.md`; measurable only with a real model.

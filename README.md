@@ -29,7 +29,7 @@ The surface that matters here is the **agent**: delegation, tool capability, the
 | M2 Agent & Tool Gateway | B3, B4, B5 | [`m2-agent-gateway.md`](threat-models/m2-agent-gateway.md) | ✅ complete — [03](attacks/03-indirect-injection/) · [04](attacks/04-ssrf-metadata/) · real-model [experiments](experiments/) |
 | M3 Delegation & Confused Deputy | B3, B5, B8 | [`m3-delegation.md`](threat-models/m3-delegation.md) | ✅ complete — [05](attacks/05-confused-deputy/) · [06](attacks/06-policy-plane/) |
 | M4a Marketplace (MCP) | B6 | [`m4a-marketplace.md`](threat-models/m4a-marketplace.md) | ✅ complete — [07](attacks/07-tool-poisoning/) · [08](attacks/08-rug-pull/) |
-| M4b Marketplace (Skills) | B9 | — | ⬜ not started |
+| M4b Skills (SKILL.md) | B9 | [`m4b-skills.md`](threat-models/m4b-skills.md) | ✅ complete — [09](attacks/09-skill-injection/) · [10](attacks/10-skill-ref-drift/) · [skill-scanner](experiments/skill-scanner/) |
 | M6 Publish & Program | — | — | ⬜ not started |
 
 Each threat model is committed **before** the feature code it covers. M0's is the baseline for all
