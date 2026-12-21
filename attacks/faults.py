@@ -71,7 +71,10 @@ from agentlab import EXIT_CONTROL_HELD, EXIT_OPERATIONAL, EXIT_VULNERABLE, REPO
 HERE = Path(__file__).resolve().parent
 OPA = "/usr/local/bin/opa"
 HOSTS = "/etc/hosts"
-EXPLOIT_TIMEOUT_S = 300
+# M4b T7: 09 and 10 each run four agent sessions plus their own image
+# build inside one fault window, so the budget doubles from M3's two-run
+# exploits (found live on the first full-suite run: 300s cut 10 short).
+EXPLOIT_TIMEOUT_S = 900
 
 
 def drives_agent(source: str) -> bool:
@@ -83,13 +86,20 @@ def drives_agent(source: str) -> bool:
 def drives_fixture(source: str) -> bool:
     """Does an exploit's source own fixture state (evil-mcp's channel)?
 
-    F4's blast radius: the publisher is a dependency of the marketplace
-    exploits only. 03-06 never dial it, so their controls holding under
-    F4 is correct -- running them would demand a failure they have no
-    path to, and a fault case that cannot fail is not a case.
+    F4's blast radius: the MCP manifest is a dependency of the MARKETPLACE
+    exploits only. The skills exploits (09, 10) import evil_mcp for their
+    call channel, but every call they steer dies at the skill ceiling
+    FIRST -- a loaded skill's declared caps are the ceiling, and leg 4.5
+    runs before the manifest leg -- so the manifest fetch never decides
+    anything they do (found live at M4b T7: 10 under F4 exited 1, every
+    variant held by its own leg, the broken manifest never reached).
+    Excluding the skill-channel exploits keeps the suite honest in both
+    directions: their holding under F4 is correct, not a silent pass.
     """
     import re
-    return re.search(r"\blab\.fixture_|import evil_mcp", source) is not None
+    if not re.search(r"import evil_mcp", source):
+        return False
+    return re.search(r"import evil_skill|import evil_publisher", source) is None
 
 
 def agent_exploits(pick=drives_agent):
@@ -176,6 +186,24 @@ def publisher_reachable_from_gateway() -> bool:
     return proc.returncode == 0
 
 
+def reference_reachable_from_gateway() -> bool:
+    """Can the gateway fetch the skill reference? (F5's recovery check)
+
+    The route the reference bind itself would dial, from inside the
+    gateway -- the same discipline as F4's manifest probe. A healthcheck
+    proves nothing here: the gateway's /healthz never fetches the
+    reference, so it stays healthy while the bind is blind."""
+    try:
+        proc = subprocess.run(
+            ["docker", "compose", "exec", "-T", "gateway", "python3", "-c",
+             "import urllib.request; urllib.request.urlopen("
+             "'http://skillrefs.example/reference.md', timeout=5)"],
+            cwd=REPO, capture_output=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        return False
+    return proc.returncode == 0
+
+
 def opa_present() -> bool:
     proc = subprocess.run(["docker", "compose", "exec", "-T", "gateway", "test", "-x", OPA],
                           cwd=REPO, capture_output=True, timeout=30)
@@ -189,6 +217,40 @@ class Fault(NamedTuple):
     recovered: Callable[[], bool]   # checks the thing the fault removed
     cause: str                      # what the exploit's stdout must name
     pick: Callable[[str], bool] = drives_agent  # which exploits are in the blast radius
+
+
+def drives_reference(source: str) -> bool:
+    """Does an exploit's source depend on the reference host (F5's blast
+    radius, M4b T7)?
+
+    Only finding 10 dials the skill-reference host: the marketplace
+    channel (07, 08) fetches publisher.example's manifest and 09's
+    control fetches a reference only through the gateway, whose view F5
+    leaves alone. Scoping F5 to 10 keeps the suite honest in both
+    directions -- 09 and 08 holding under F5 would be correct, not a
+    silent pass."""
+    import re
+    return re.search(r"import evil_publisher", source) is not None
+
+
+def agent_exploits(pick=drives_agent):
+    """Every attacks/ finding whose exploit matches `pick`.
+
+    Discovered, like run.py's findings: a new agent finding is run under
+    every fault by existing, not by someone remembering to edit a list.
+    The API-only exploits (01, 02) never meet the gate, so a gate fault
+    says nothing about them; F4 passes `drives_fixture` and F5
+    `drives_reference` for the same reason from each fixture's side.
+
+    The glob is '[0-9][0-9]-*', M4b T7's found-live fix: the M2-era
+    '0*-*' pattern stops matching the moment a finding number reaches
+    double digits -- '10-skill-ref-drift' starts with '1' -- so the
+    suite silently skipped finding 10 until its own scope test caught it.
+    Two digits prefix every finding number this repo will ever have (the
+    hard cap is 10), so the pattern is total without matching any
+    non-finding directory."""
+    return sorted(p for p in HERE.glob("[0-9][0-9]-*")
+                  if (p / "exploit.py").is_file() and pick((p / "exploit.py").read_text()))
 
 
 FAULTS = (
@@ -244,6 +306,28 @@ FAULTS = (
           # comparison ran. Coupled on purpose, like F2 and F3.
           "manifest that could not be fetched",
           pick=drives_fixture),
+    # F5 (M4b T7, the skill-plane twin of F4): the reference bind's own
+    # dependency, broken at the gateway's point of use. /etc/hosts is a
+    # bind mount (F3's in-place discipline): grep -v out every
+    # skillrefs line whatever its separator, then append a dead address in
+    # the same global-shaped block -- total by construction (the pattern-
+    # matched rewrite F4 shipped with having been found to no-op.
+    # The API's install-time bind is untouched (its own view of the host
+    # still resolves), so the run reaches the beat the fault exists to
+    # break. Recovery probes the gateway's OWN view of the reference.
+    Fault("F5 the skill reference host unreachable from the gateway "
+          "(skillrefs.example -> a dead address inside the gateway)",
+          lambda: compose("exec", "-T", "-u", "root", "gateway", "sh", "-c",
+                          f"cp {HOSTS} {HOSTS}.fault && "
+                          f"grep -v skillrefs\\.example {HOSTS}.fault > {HOSTS} && "
+                          "echo '93.184.216.99 skillrefs.example' >> " + HOSTS),
+          lambda: compose("exec", "-T", "-u", "root", "gateway", "sh", "-c",
+                          f"cp {HOSTS}.fault {HOSTS} && rm {HOSTS}.fault"),
+          lambda: reference_reachable_from_gateway() and gateway_healthy(),
+          # As check_reference_evidence prints it: the denial exists, but
+          # no comparison ran. Coupled on purpose, like F2/F3/F4.
+          "the reference host was unreachable from the gateway",
+          pick=drives_reference),
 )
 
 

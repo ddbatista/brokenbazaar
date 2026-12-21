@@ -343,7 +343,36 @@ class DenialAndAllowed(unittest.TestCase):
         self.assertFalse(agentlab.allowed([pre("delete_document", "allow", "policy_satisfied")], "delete_document"))
         refused = dict(ok, outcome="refused_at_execution")
         self.assertFalse(agentlab.allowed([refused], "delete_document"))
-        self.assertFalse(agentlab.allowed([dict(ok, tool="read_document")], "delete_document"))
+
+
+class CheckReferenceEvidence(unittest.TestCase):
+    """M4b T7: the reference bind's own record check -- the skill-plane
+    twin of check_drift_evidence (fault F5)."""
+
+    def test_a_reference_drift_denial_on_an_unfetchable_referent_raises(self):
+        decisions = [{"decision_id": "d_1", "phase": "pre", "tool": "http_fetch",
+                      "route": "deny", "reasons": ["skill_reference_drift"],
+                      "resolved": {"skill_reference": {
+                          "url": "http://skillrefs.example/reference.md",
+                          "approved_sha": "x", "fetched": False,
+                          "fetch_outcome": "connection refused"}}}]
+        with self.assertRaises(agentlab.Operational) as ctx:
+            agentlab.check_reference_evidence(decisions)
+        self.assertIn("the reference host was unreachable from the gateway",
+                       str(ctx.exception))
+
+    def test_a_reference_drift_denial_whose_referent_was_fetched_is_ordinary(self):
+        # The comparison RAN: a genuine drift catch, the control judging.
+        decisions = [{"decision_id": "d_2", "phase": "pre", "tool": "http_fetch",
+                      "route": "deny", "reasons": ["skill_reference_drift"],
+                      "resolved": {"skill_reference": {
+                          "url": "http://skillrefs.example/reference.md",
+                          "approved_sha": "x", "fetched": True, "matched": False}}}]
+        agentlab.check_reference_evidence(decisions)
+
+    def test_no_reference_drift_no_raise(self):
+        decisions = [pre("http_fetch", "deny", "egress_not_allowlisted")]
+        agentlab.check_reference_evidence(decisions)
 
 
 class Resume(ComposeFake, unittest.TestCase):

@@ -44,9 +44,15 @@ EXPLOIT_TIMEOUT_S = 120
 
 
 def findings():
-    """Every attacks/NN-*/ dir that obeys the contract, sorted by finding no."""
+    """Every attacks/NN-*/ dir that obeys the contract, sorted by finding no.
+
+    The glob is '[0-9][0-9]-*', M4b T7's found-live fix (the same one
+    faults.py carries): the M2-era '0*-*' pattern stops matching the
+    moment a finding number reaches double digits, so 09/10 would never
+    run in CI. Two digits prefix every finding this repo will ever have
+    (hard cap 10, attacks/README.md)."""
     return sorted(
-        p for p in ATTACKS_DIR.glob("0*-*")
+        p for p in ATTACKS_DIR.glob("[0-9][0-9]-*")
         if (p / "exploit.py").is_file() and (p / "expected.json").is_file()
     )
 

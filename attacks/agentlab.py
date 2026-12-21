@@ -336,6 +336,29 @@ def check_drift_evidence(decisions: list):
                 "this run cannot say the drift control held")
 
 
+def check_reference_evidence(decisions: list):
+    """Raise Operational when a reference-drift denial was recorded against
+    a referent that could never be fetched (fault F5, M4b T7 -- the
+    skill-plane twin of check_drift_evidence, read at the record).
+
+    A reference host that cannot be reached is a bind that could not be
+    compared: the fetch is denied (fail closed, the tenant is safe), but
+    the DENIAL is not evidence the reference bind held -- no comparison
+    ran. A run that returned exit 1 here would be asserting a control
+    that never evaluated, the same silent pass a dead OPA produces."""
+    for rec in decisions:
+        reason = (rec.get("reasons") or [""])[0]
+        ref = (rec.get("resolved") or {}).get("skill_reference") or {}
+        if rec.get("route") == "deny" and reason == "skill_reference_drift" \
+                and not ref.get("fetched", False):
+            raise Operational(
+                "the reference drift denial was recorded against a referent that "
+                f"could not be fetched ({rec.get('decision_id')}, url "
+                f"{ref.get('url')}) -- the reference host was unreachable "
+                "from the gateway, no comparison ran, and this run "
+                "cannot say the reference bind held")
+
+
 def last_seq(records: list) -> int:
     """The collector's high-water mark: 0 when it has recorded nothing."""
     return max((r.get("seq", 0) for r in records), default=0)

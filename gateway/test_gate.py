@@ -224,6 +224,24 @@ class Enrichment(unittest.TestCase):
         self.assertIn("could not resolve", err)
         self.assertEqual(resolved["host"], "no-such-host.invalid")
 
+    def test_an_undialable_route_is_reported_not_raised(self):
+        # M4b T7, fault F5's lesson: a route that dies mid-connect must
+        # come back as a FetchResult the policy can name -- never an
+        # escaping OSError that kills the consult handler and leaves the
+        # agent holding a dropped connection with no decision recorded.
+        from tools.fetch import DIAL_FAILED, fetch
+
+        def dead_dial(ip, port, method, path, headers, timeout=5.0):
+            raise OSError("[Errno 113] No route to host")
+
+        res = fetch("http://skillrefs.example/reference.md",
+                    allowlist=["skillrefs.example"],
+                    resolve=lambda host: "93.184.216.99",
+                    dial=dead_dial)
+        self.assertFalse(res.allowed)
+        self.assertEqual(res.reason, DIAL_FAILED)
+        self.assertIn("could not dial", res.detail)
+
 
 @needs_policy
 class PolicyDecisions(unittest.TestCase):

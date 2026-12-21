@@ -65,6 +65,7 @@ EGRESS_NOT_ALLOWLISTED = "egress_not_allowlisted"
 RESOLVED_ADDRESS_DENIED = "resolved_address_denied"
 SCHEME_NOT_SUPPORTED = "scheme_not_supported"
 RESOLUTION_FAILED = "resolution_failed"
+DIAL_FAILED = "dial_failed"
 TOO_MANY_REDIRECTS = "too_many_redirects"
 
 DEFAULT_MAX_REDIRECTS = 3
@@ -244,7 +245,21 @@ def fetch(url: str, *, allowlist, resolve=None, dial=None,
 
         # The Host header carries the NAME even though we dialed the IP,
         # so name-based virtual hosting still resolves to the right site.
-        resp = dial(ip, port, "GET", path, {"Host": host, "Accept": "*/*"})
+        # The dial is a checked step like the resolve, never an exception
+        # (found live at M4b T7, fault F5): a route that dies -- an
+        # unreachable reference host, a fetch of a down site -- must come
+        # back as a FetchResult the policy can name, the same as a
+        # resolution failure. Letting OSError escape killed the consult
+        # handler outright: the agent read a dropped connection (EOF) and
+        # no decision was ever recorded, so the fault suite read a crash,
+        # not a fail-closed verdict. mcp._dial has always caught OSError;
+        # this is the same rule on the generic fetch path.
+        try:
+            resp = dial(ip, port, "GET", path, {"Host": host, "Accept": "*/*"})
+        except OSError as exc:
+            result.reason = DIAL_FAILED
+            result.detail = f"could not dial {ip!r}:{port} for {host!r}: {exc}"
+            return result
         result.hops.append(Hop(url=current, host=host, ip=ip, status=resp.status))
 
         if resp.status in (301, 302, 303, 307, 308):
