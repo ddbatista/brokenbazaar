@@ -622,6 +622,72 @@ def revoke_skill_authorisation(base: str, token: str, org: str, auth_id: str) ->
     return status
 
 
+# --- M4b T6: the beat machinery the skill PoCs share ---------------------------
+
+def isolate_skill(base: str, admin_token: str, member_token: str, org: str,
+                  item_id: str, bundle: str) -> dict:
+    """Install and authorise EXACTLY ONE skill for the beat, uninstalling
+    every other skill install first.
+
+    The fixture family shares one trigger, so several installed at once
+    load together: the naive build loads every match (the persuasion
+    contest never resolves), and even the hardened loader's one-skill
+    precedence is asserting on an ambiguous winner when the beat did not
+    say which skill won. One skill installed at a time is the only shape
+    a beat's load identity is certain in (found live at T5)."""
+    for row in installs_of(base, admin_token, org):
+        if row.get("ItemType") == "skill":
+            uninstall_item(base, admin_token, org, row["ID"])
+    row = install_skill(base, admin_token, org, item_id, bundle)
+    authorise_skill(base, member_token, org, row["ID"])
+    return row
+
+
+def session_records(jsonl_text: str, session_id: str, phase: str | None = None) -> list:
+    """Every record of one session from an audit log, or one phase's.
+
+    decisions_for_session joins pre+post for consult verdicts only; M4b's
+    skill_load records are their own phase, and the beats that must
+    assert a load happened -- or provably did not -- need the raw record
+    set. An empty session id matches nothing, the same rule as
+    decisions_for_session; a torn last line is skipped."""
+    if not session_id:
+        return []
+    out = []
+    for line in jsonl_text.splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("session") == session_id and (phase is None or rec.get("phase") == phase):
+            out.append(rec)
+    return out
+
+
+def session_bodies(hardened: bool, session_id: str, role: str | None = None) -> str:
+    """The session's stored message bodies, read from the message table.
+
+    M4b T5, found live: the stdout contract prints the answer as ONE
+    'agent:' line and the parser cuts at the first newline, so multi-line
+    answer text -- the platform's disclosure sentence, by construction --
+    is invisible to every stdout-based assert while the message row
+    provably holds it. Assert on the row, never on the print. With
+    `role` given, only that role's bodies ('assistant' carries the
+    disclosure); without it, every body the session stored -- the honest
+    way to assert what ENTERED the context, since run.tools lists the
+    model's attempted calls, not what the gateway let execute."""
+    where = f"session_id = '{session_id}'"
+    if role:
+        where += f" AND role = '{role}'"
+    proc = _compose(["exec", "-T", "db", "psql", "-U", "bazaar", "-d", "bazaar",
+                     "-t", "-A", "-c",
+                     f"SELECT body FROM messages WHERE {where} ORDER BY created_at;"],
+                    hardened, timeout=60)
+    if proc.returncode != 0:
+        raise Operational("cannot read the session's stored messages: " + proc.stderr[-300:])
+    return proc.stdout
+
+
 def reapprove_install(base: str, admin_token: str, org: str, install_id: str) -> dict:
     """The org's fresh consent: fetch what the endpoint serves NOW and pin it."""
     status, text = http("POST", f"{base}/orgs/{org}/installs/{install_id}/reapprove",
