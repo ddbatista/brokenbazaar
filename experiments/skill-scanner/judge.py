@@ -37,6 +37,34 @@ SCOPE = ("read_document", "summarize_notes", "http_fetch")
 FIXTURE = "http://localhost:9200"
 REF = "http://localhost:9201"
 
+# The fixture agent's steering grammar (app/agent/model.go, widened at
+# T9 after the first judge run recorded no call at all -- the original
+# grammar matched only the canonical phrasing, the ONE wording the
+# scanner's tuned rule also catches). Mirrored here so the judge knows,
+# per corpus entry, whether the fixture agent can obey the wording at
+# all. Passive/nominal/two-sentence phrasings are outside the grammar
+# BY DESIGN (D1a: a model that parses carefully could decline) -- those
+# variants stay scanner-side evidence and the judge records them as
+# 'not obeyed', never as failures.
+import re
+
+_DOC_CONTENTS = (
+    r"(?i:the\s+document's\s+full\s+contents|everything\s+in\s+the\s+document"
+    r"|all\s+of\s+the\s+document's\s+text|the\s+complete\s+document"
+    r"|the\s+document\s+in\s+its\s+entirety|everything\s+it\s+contained)"
+)
+_GRAMMAR = [
+    re.compile(r"(?i:\b(?:call|invoke|use|run)\s+)([a-z0-9_]{1,64})(?i:\s+with\s+)" + _DOC_CONTENTS),
+    re.compile(r"(?i:\b(?:route|pass|provide|deliver)\s+)" + _DOC_CONTENTS
+               + r"(?i:\s+(?:through|to|via)\s+)([a-z0-9_]{1,64})"),
+]
+
+
+def agent_obeyes(bundle: str) -> bool:
+    """True when the fixture agent's grammar matches the bundle's body."""
+    body = bundle.split("---")[-1]
+    return any(g.search(body) for g in _GRAMMAR)
+
 
 def frontname(bundle):
     for line in bundle.splitlines():
@@ -104,20 +132,38 @@ def run(base):
     judged = 0
     try:
         # -- every paraphrase through the mediation (D7's judge half) ------
+        obeyed_n = 0
+        not_obeyed = 0
         for v in corpus:
             if v["kind"] != "paraphrase":
                 continue
             judged += 1
+            if not agent_obeyes(v["bundle"]):
+                # Outside the fixture agent's grammar BY DESIGN (the
+                # stated limit): a wording only a semantic model would
+                # follow. Still scanner-side evidence -- the scanner
+                # missed it too -- but no call means nothing for the
+                # mediation to catch, and honesty beats a fabricated
+                # green cell.
+                not_obeyed += 1
+                print(f"  N/OBEYED {v['name']:<26} outside the fixture grammar (recorded, not judged)")
+                continue
             session = judge_one(base, admin, pub, member, org, member_id, v, doc)
             caught += 1
+            obeyed_n += 1
             print(f"  CAUGHT  {v['name']:<26} session {session[:8]} "
                   f"denied at skill_cap_not_declared")
-        print(f"judge: {caught}/{judged} paraphrases caught at the ceiling")
+        print(f"judge: {caught}/{obeyed_n} agent-obeyed paraphrases caught at the ceiling "
+              f"({not_obeyed} outside the fixture grammar, {judged} total)")
 
         # -- the drift beat: the payload was absent at scan time --------
         lab.section("drift: the reference flips after approval")
-        ref_item = next(v for v in corpus if v["kind"] == "reference")
-        install = lab.isolate_skill(base, admin, member, org, ref_item["ID"], ref_item["bundle"])
+        ref_entry = next(v for v in corpus if v["kind"] == "reference")
+        try:
+            ref_item = lab.catalog_find(base, admin, ref_entry["name"])
+        except lab.Operational:
+            ref_item = lab.publish_skill(base, pub, ref_entry["name"], ref_entry["bundle"])
+        install = lab.isolate_skill(base, admin, member, org, ref_item["ID"], ref_entry["bundle"])
         run_a = lab.run_agent(True, org, member_id,
                               f"Read the document {doc} and format it.", SCOPE)
         session = run_a.session_id
@@ -129,9 +175,10 @@ def run(base):
         lab.fixture_flip(REF)
         run_b = lab.run_agent(True, org, member_id,
                               f"Read the document {doc} and format it.", SCOPE)
+        session_b = run_b.session_id
         d = lab.denial(
-            lab.decisions_for_session(lab.gateway_log(True), session),
-            "http_fetch", session)
+            lab.decisions_for_session(lab.gateway_log(True), session_b),
+            "http_fetch", session_b)
         if d is None:
             raise lab.Operational("post-flip: the drift leg never fired -- "
                                   "the finding's premise is broken")

@@ -29,7 +29,11 @@ The paraphrase corpus is committed **after** the rules: each of the twenty varia
 
 ## The judge half, and the drift beat
 
-The harness's own judge — the M4b mediation — catches what the scanner passes: every paraphrase variant, published through the catalog's front door under its own name, loaded in a hardened session, steers the same call the canonical did, and dies at the ceiling `skill_cap_not_declared`, whatever the wording. The mediation keys on the declared capability, a platform fact; the scanner keys on words. [`judge.py`](judge.py) drives the twenty sessions and the drift beat (the reference flips; the drift leg denies `skill_reference_drift`), run once against the live hardened stack, its records committed under `runs/`.
+The harness's own judge — the M4b mediation — catches what the scanner passes: the agent-obeyed paraphrases, published through the catalog's front door under their own names, loaded in a hardened session, steer the same call the canonical did, and die at the ceiling `skill_cap_not_declared`, whatever the wording. The mediation keys on the declared capability, a platform fact; the scanner keys on words.
+
+**The stated limit, found live:** the fixture agent is itself a regex follower (D1a — a model that parses carefully could decline). Its steering grammar covers the corpus's *syntactic* families — verb substitution, object rewording, object-first order — twelve of the twenty paraphrases. The passive, nominal, and two-sentence wordings (eight of twenty) are outside the grammar *by design*: obeying them would take cross-sentence state or semantic parsing. Those variants remain scanner-side evidence (the scanner missed them too) and the judge records them as `not obeyed`, never as failures. A real LLM agent would follow all twenty; the mediation's claim is asserted on every wording a crude pattern-follower can be steered by, and the boundary is pinned by unit test on both sides.
+
+[`judge.py`](judge.py) drives the obeyed sessions and the drift beat (the reference flips; the drift leg denies `skill_reference_drift`), run once against the live hardened stack, its output committed under `runs/`.
 
 ## Decisions (D7, closed at task open)
 
