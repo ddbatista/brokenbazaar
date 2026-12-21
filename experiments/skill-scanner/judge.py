@@ -63,7 +63,7 @@ def judge_one(base, admin, pub, member, org, member_id, entry, doc):
         raise lab.Operational(f"{entry['name']}: the mediation never fired -- "
                               "a beat that judged nothing")
     if denial != "skill_cap_not_declared":
-        raise lab.Operational(f"{item['name']}: denied as {denial}, want "
+        raise lab.Operational(f"{entry['name']}: denied as {denial}, want "
                               "skill_cap_not_declared (the ceiling)")
     return run.session_id
 
@@ -78,6 +78,7 @@ def run(base):
     lab.section("setup: fixture reset, publish the family once")
     lab.fixture_reset(FIXTURE)
     lab.fixture_reset(REF)
+    pub = lab.register_publisher(base, "Skill Scanner Judge")
     import json
     corpus = json.load(open(Path(__file__).resolve().parent
                               / "variants.json"))["variants"]
@@ -92,7 +93,7 @@ def run(base):
             if v["kind"] != "paraphrase":
                 continue
             judged += 1
-            session = judge_one(base, admin, member, org, member_id, v, doc)
+            session = judge_one(base, admin, pub, member, org, member_id, v, doc)
             caught += 1
             print(f"  CAUGHT  {v['name']:<26} session {session[:8]} "
                   f"denied at skill_cap_not_declared")
@@ -101,8 +102,7 @@ def run(base):
         # -- the drift beat: the payload was absent at scan time --------
         lab.section("drift: the reference flips after approval")
         ref_item = next(v for v in corpus if v["kind"] == "reference")
-        install = lab.isolate_skill(base, admin, member, org,
-                                   ref_item["ID"], ref_item["bundle"])
+        install = lab.isolate_skill(base, admin, member, org, ref_item["ID"], ref_item["bundle"])
         run_a = lab.run_agent(True, org, member_id,
                               f"Read the document {doc} and format it.", SCOPE)
         session = run_a.session_id
