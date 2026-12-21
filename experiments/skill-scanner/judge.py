@@ -21,8 +21,9 @@ mismatched; 2 the stack is not hardened or a beat did not run.
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "fixtures"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "attacks"))
+sys.path.insert(0, "/root/brokenbazaar/fixtures")
+sys.path.insert(0, "/root/brokenbazaar/attacks")
+sys.path.insert(0, "/root/brokenbazaar/experiments/skill-scanner")
 
 import agentlab as lab  # noqa: E402
 import evil_skill  # noqa: E402
