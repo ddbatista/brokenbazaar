@@ -44,6 +44,18 @@ INSTALL_FIELDS = ("install_id", "item_id", "endpoint_url", "endpoint_address",
                   "pinned_digest", "pinned_manifest")
 INSTALL_BOOLS = ("tool_in_pin", "receives_document_content")
 
+# M4b T5: the skill half of an install fact. A row whose item_type is
+# "skill" must carry a name, a caps list and a references list (an
+# empty list coerced from an omitted one -- the nil-slice lesson: a
+# Go marshal of an empty list omits it with omitempty, and "no
+# references declared" must read as [], never as a malformed answer)
+# and a reference_digests map of url -> sha256 strings. MCP rows carry
+# none of these keys and are validated exactly as before -- an install
+# fact's shape is the artifact kind's own, and a new kind adds keys
+# without widening the old one's (the M4a byte-identity rule).
+SKILL_STR_FIELDS = ("skill_name",)
+SKILL_LIST_FIELDS = ("caps", "references")
+
 
 def lookup(session_id: str, tool: str, *, api_base: str, tools_secret: str,
            request=None, timeout: float = 5.0) -> tuple[dict | None, str]:
@@ -99,8 +111,33 @@ def lookup(session_id: str, tool: str, *, api_base: str, tools_secret: str,
         for field in INSTALL_BOOLS:
             if not isinstance(ins.get(field), bool):
                 return None, f"install fact lacks a boolean {field}"
-        clean_installs.append({field: ins[field]
-                               for field in INSTALL_FIELDS + INSTALL_BOOLS})
+        clean = {field: ins[field] for field in INSTALL_FIELDS + INSTALL_BOOLS}
+        # The byte-identity rule, held here too: an MCP row's cleaned
+        # fact gains no key it did not carry in M4a -- item_type rides
+        # only the rows the API sent it on (skills), and its absence is
+        # the old shape, not a new default.
+        item_type = ins.get("item_type", "")
+        if not isinstance(item_type, str):
+            return None, "install fact holds a non-string item_type"
+        if item_type:
+            clean["item_type"] = item_type
+        if item_type == "skill":
+            for field in SKILL_STR_FIELDS:
+                if not isinstance(ins.get(field), str):
+                    return None, f"skill install fact lacks a string {field}"
+                clean[field] = ins[field]
+            for field in SKILL_LIST_FIELDS:
+                val = ins.get(field, [])
+                if not isinstance(val, list) or any(not isinstance(x, str) for x in val):
+                    return None, f"skill install fact holds a non-string-list {field}"
+                clean[field] = val
+            digests = ins.get("reference_digests", {})
+            if (not isinstance(digests, dict)
+                    or any(not isinstance(k, str) or not isinstance(v, str)
+                           for k, v in digests.items())):
+                return None, "skill install fact holds a malformed reference_digests map"
+            clean["reference_digests"] = digests
+        clean_installs.append(clean)
 
     return {
         "session": {"id": session["id"], "org": session["org"],

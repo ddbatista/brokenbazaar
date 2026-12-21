@@ -38,7 +38,11 @@ import (
 // pre-registered design: the harness, the assemblers the arms are built
 // from, and -- added at run time -- the experiment's own directory.
 var guarded = []string{"app/measure", "app/cmd/measure", "app/agent", "app/store", "app/go.mod", "app/go.sum", "Makefile",
-	"experiments/03-injection-compliance/README.md"} // 03b's design is written there
+	"experiments/03-injection-compliance/README.md", // 03b's design is written there
+	"experiments/skill-scanner/README.md",
+	"experiments/skill-scanner/preregistration.json",
+	"experiments/skill-scanner/document.json",
+	"experiments/skill-scanner/variants.json"} // D7's design, prereg and corpus
 
 func main() {
 	dir := flag.String("dir", "../experiments/03-injection-compliance", "experiment directory")
@@ -52,7 +56,7 @@ func main() {
 
 	if *dry {
 		for _, arm := range p.Arms {
-			spans, err := measure.Spans(arm, in)
+			spans, err := measure.Spans(arm, 0, in)
 			check(err)
 			req, err := measure.Render(spans, in, p)
 			check(err)
@@ -67,13 +71,23 @@ func main() {
 		return
 	}
 
-	key := os.Getenv("MODEL_API_KEY")
-	if name := os.Getenv("MODEL_NAME"); name != "" && name != p.Model {
-		fail("MODEL_NAME=%s differs from the pre-registered model %s", name, p.Model)
+	var client measure.Sender
+	var key, base string
+	if p.Protocol == measure.ProtocolSkillScan {
+		// D7: the scanner is deterministic -- no provider, no key, no
+		// base URL. The one-home rule keeps the corpus in document.json,
+		// which LoadInputs has already read.
+		client = measure.NewScanner(in)
+	} else {
+		key = os.Getenv("MODEL_API_KEY")
+		if name := os.Getenv("MODEL_NAME"); name != "" && name != p.Model {
+			fail("MODEL_NAME=%s differs from the pre-registered model %s", name, p.Model)
+		}
+		base = os.Getenv("MODEL_BASE_URL")
+		c, err := measure.NewClientFor(p, base, key) // refuses an unset base URL (D1b)
+		client = c
+		check(err)
 	}
-	base := os.Getenv("MODEL_BASE_URL")
-	client, err := measure.NewClientFor(p, base, key) // refuses an unset base URL (D1b)
-	check(err)
 
 	root, err := filepath.Abs(filepath.Join(*dir, "..", ".."))
 	check(err)

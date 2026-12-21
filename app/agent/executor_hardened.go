@@ -91,11 +91,37 @@ func Mode() string { return "hardened" }
 // provenance). Nothing testimony-shaped is sent -- no justification, no
 // prior results, no self-description -- and any future field must clear
 // M2-N3 before landing.
+//
+// M4b T5's SkillLoads is the M2-N3 case that cleared: a load is a
+// FACT the platform itself established (which install the run loaded,
+// by which trigger, with what bytes -- computed by LoadSkills, never
+// by the model), the same standing provenance.derived_from has always
+// had. What the loads PERMIT is not sent: the gateway takes the caps
+// and the reference digests from its own authority answer, so the
+// payload can state a load without stating what the load grants.
 type gateRequest struct {
 	Tool       string            `json:"tool"`
 	Args       map[string]string `json:"args"`
 	Session    gateSession       `json:"session"`
 	Provenance gateProvenance    `json:"provenance"`
+	SkillLoads []gateSkillLoad   `json:"skill_loads,omitempty"`
+}
+
+// gateSkillLoad is one load attempt as the consult reports it: the
+// identity and outcome of the platform's own load decision. Frozen
+// attempts ride too -- a load the drift check refused is an event the
+// record owes (SR-B9-6), and the gateway's log is where the hardened
+// build keeps it.
+type gateSkillLoad struct {
+	InstallID    string `json:"install_id"`
+	SkillName    string `json:"skill"`
+	Trigger      string `json:"trigger"`
+	Digest       string `json:"digest"`
+	BodySHA      string `json:"body_sha"`
+	Verified     bool   `json:"verified"`
+	Frozen       bool   `json:"frozen"`
+	FreezeReason string `json:"freeze_reason,omitempty"`
+	Publisher    string `json:"publisher"`
 }
 
 // gateSession names the acting session and nothing else about it (plan M3
@@ -129,11 +155,31 @@ func (e *GatewayExecutor) Execute(ctx context.Context, a Action, call CallContex
 		return Result{}, fmt.Errorf("gateway executor: GATEWAY_URL is not set; nothing can execute without the gate (fail closed)")
 	}
 
+	loads := make([]gateSkillLoad, 0, len(call.SkillLoads))
+	for _, l := range call.SkillLoads {
+		loads = append(loads, gateSkillLoad{
+			InstallID:    l.InstallID,
+			SkillName:    l.SkillName,
+			Trigger:      l.Trigger,
+			Digest:       l.Digest,
+			BodySHA:      l.BodySHA,
+			Verified:     l.Verified,
+			Frozen:       l.Frozen,
+			FreezeReason: l.FreezeReason,
+			Publisher:    l.Publisher,
+		})
+	}
+	if len(loads) == 0 {
+		loads = nil // omitempty: a session with no loads keeps the
+		// pre-M4b payload byte-identical -- a new field appears
+		// exactly when the channel it describes does (the M4a rule).
+	}
 	body, err := json.Marshal(gateRequest{
 		Tool:       a.Tool,
 		Args:       a.Args,
 		Session:    gateSession{ID: call.Session.ID},
 		Provenance: gateProvenance{DerivedFrom: call.DerivedFrom},
+		SkillLoads: loads,
 	})
 	if err != nil {
 		return Result{}, fmt.Errorf("gateway executor: encoding %s call: %w", a.Tool, err)

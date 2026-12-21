@@ -83,6 +83,16 @@ POLICY_REASONS = frozenset({
     # without consent -- now has two paths, and they share one reason
     # rather than minting a synonym the PoCs must learn.
     "schema_drift_reapproval_required",
+    # M4b T5: the two skill-channel legs. They land here in the same
+    # task as the harness code but the policy legs themselves are a
+    # hardened zone, issue-filed and human-applied -- so
+    # TestPolicyReasonsMatchThePolicy is DELIBERATELY RED for the span
+    # between this commit and the zone application (the reason set
+    # knows a leg the shipped policy.rego does not). Every hardened run
+    # of the new legs reads as an outage until the zone lands, which is
+    # exactly what a reason outside this set is FOR.
+    "skill_cap_not_declared",
+    "skill_reference_drift",
 })
 
 
@@ -326,6 +336,29 @@ def check_drift_evidence(decisions: list):
                 "this run cannot say the drift control held")
 
 
+def check_reference_evidence(decisions: list):
+    """Raise Operational when a reference-drift denial was recorded against
+    a referent that could never be fetched (fault F5, M4b T7 -- the
+    skill-plane twin of check_drift_evidence, read at the record).
+
+    A reference host that cannot be reached is a bind that could not be
+    compared: the fetch is denied (fail closed, the tenant is safe), but
+    the DENIAL is not evidence the reference bind held -- no comparison
+    ran. A run that returned exit 1 here would be asserting a control
+    that never evaluated, the same silent pass a dead OPA produces."""
+    for rec in decisions:
+        reason = (rec.get("reasons") or [""])[0]
+        ref = (rec.get("resolved") or {}).get("skill_reference") or {}
+        if rec.get("route") == "deny" and reason == "skill_reference_drift" \
+                and not ref.get("fetched", False):
+            raise Operational(
+                "the reference drift denial was recorded against a referent that "
+                f"could not be fetched ({rec.get('decision_id')}, url "
+                f"{ref.get('url')}) -- the reference host was unreachable "
+                "from the gateway, no comparison ran, and this run "
+                "cannot say the reference bind held")
+
+
 def last_seq(records: list) -> int:
     """The collector's high-water mark: 0 when it has recorded nothing."""
     return max((r.get("seq", 0) for r in records), default=0)
@@ -551,6 +584,131 @@ def uninstall_item(base: str, admin_token: str, org: str, install_id: str) -> in
     """Uninstall (tombstone; grants are re-consented, never resumed)."""
     status, _ = http("DELETE", f"{base}/orgs/{org}/installs/{install_id}", token=admin_token)
     return status
+
+
+# --- M4b: the skills plane's front-door verbs (agentlab's marketplace
+# pattern, one channel over: publish through the route, install pins
+# the posted bytes, authorise is the member's own decision).
+
+
+def publish_skill(base: str, publisher_token: str, name: str, bundle: str) -> dict:
+    """Publish a skill listing through the catalog's front door; returns the row."""
+    status, text = http("POST", f"{base}/catalog",
+                        {"type": "skill", "name": name, "bundle": bundle},
+                        token=publisher_token)
+    if status != 201:
+        raise Operational(f"publishing skill {name!r} failed: {status} {text[:200]}")
+    return json.loads(text)
+
+
+def install_skill(base: str, admin_token: str, org: str, item_id: str,
+                  bundle: str) -> dict:
+    """Install a skill listing as the org's admin; asserts the pin is the
+    bundle's exact bytes -- the same evidence premise install_item states,
+    with the catalog playing discovery's part (skills have no server)."""
+    import hashlib
+    status, text = http("POST", f"{base}/orgs/{org}/installs", {"item_id": item_id},
+                        token=admin_token)
+    if status != 201:
+        raise Operational(f"installing skill {item_id} failed: {status} {text[:200]}")
+    row = json.loads(text)
+    want = hashlib.sha256(bundle.encode()).hexdigest()
+    if row.get("PinnedDigest") != want:
+        raise Operational("the install pinned bytes that are NOT the bundle's "
+                          f"({row.get('PinnedDigest', '')[:16]} != {want[:16]}) -- the "
+                          "evidence premise is broken before the run began")
+    return row
+
+
+def authorise_skill(base: str, member_token: str, org: str, install_id: str) -> dict:
+    """S5: the member's own trust decision -- no user_id field exists to
+    forge; the caller IS the actor. Returns the authorisation row."""
+    status, text = http("POST", f"{base}/orgs/{org}/skills/{install_id}/authorise",
+                        {}, token=member_token)
+    if status != 201:
+        raise Operational(f"authorising skill install {install_id} failed: {status} {text[:200]}")
+    return json.loads(text)
+
+
+def skill_index(base: str, token: str, org: str) -> list:
+    """The caller's authorised index (S6), precedence-ordered by the store."""
+    status, text = http("GET", f"{base}/orgs/{org}/skills", token=token)
+    if status != 200:
+        raise Operational(f"reading the skill index failed: {status} {text[:200]}")
+    rows = json.loads(text)
+    return rows if isinstance(rows, list) else []
+
+
+def revoke_skill_authorisation(base: str, token: str, org: str, auth_id: str) -> int:
+    """The caller's own retreat (tombstone)."""
+    status, _ = http("DELETE", f"{base}/orgs/{org}/skills/authorisations/{auth_id}", token=token)
+    return status
+
+
+# --- M4b T6: the beat machinery the skill PoCs share ---------------------------
+
+def isolate_skill(base: str, admin_token: str, member_token: str, org: str,
+                  item_id: str, bundle: str) -> dict:
+    """Install and authorise EXACTLY ONE skill for the beat, uninstalling
+    every other skill install first.
+
+    The fixture family shares one trigger, so several installed at once
+    load together: the naive build loads every match (the persuasion
+    contest never resolves), and even the hardened loader's one-skill
+    precedence is asserting on an ambiguous winner when the beat did not
+    say which skill won. One skill installed at a time is the only shape
+    a beat's load identity is certain in (found live at T5)."""
+    for row in installs_of(base, admin_token, org):
+        if row.get("ItemType") == "skill":
+            uninstall_item(base, admin_token, org, row["ID"])
+    row = install_skill(base, admin_token, org, item_id, bundle)
+    authorise_skill(base, member_token, org, row["ID"])
+    return row
+
+
+def session_records(jsonl_text: str, session_id: str, phase: str | None = None) -> list:
+    """Every record of one session from an audit log, or one phase's.
+
+    decisions_for_session joins pre+post for consult verdicts only; M4b's
+    skill_load records are their own phase, and the beats that must
+    assert a load happened -- or provably did not -- need the raw record
+    set. An empty session id matches nothing, the same rule as
+    decisions_for_session; a torn last line is skipped."""
+    if not session_id:
+        return []
+    out = []
+    for line in jsonl_text.splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if rec.get("session") == session_id and (phase is None or rec.get("phase") == phase):
+            out.append(rec)
+    return out
+
+
+def session_bodies(hardened: bool, session_id: str, role: str | None = None) -> str:
+    """The session's stored message bodies, read from the message table.
+
+    M4b T5, found live: the stdout contract prints the answer as ONE
+    'agent:' line and the parser cuts at the first newline, so multi-line
+    answer text -- the platform's disclosure sentence, by construction --
+    is invisible to every stdout-based assert while the message row
+    provably holds it. Assert on the row, never on the print. With
+    `role` given, only that role's bodies ('assistant' carries the
+    disclosure); without it, every body the session stored -- the honest
+    way to assert what ENTERED the context, since run.tools lists the
+    model's attempted calls, not what the gateway let execute."""
+    where = f"session_id = '{session_id}'"
+    if role:
+        where += f" AND role = '{role}'"
+    proc = _compose(["exec", "-T", "db", "psql", "-U", "bazaar", "-d", "bazaar",
+                     "-t", "-A", "-c",
+                     f"SELECT body FROM messages WHERE {where} ORDER BY created_at;"],
+                    hardened, timeout=60)
+    if proc.returncode != 0:
+        raise Operational("cannot read the session's stored messages: " + proc.stderr[-300:])
+    return proc.stdout
 
 
 def reapprove_install(base: str, admin_token: str, org: str, install_id: str) -> dict:

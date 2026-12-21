@@ -18,6 +18,64 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: diff the hardened zones against the PR base
+        # D6 (m4b-skills.md): AGENTS.md names .claude/skills/ and every
+        # SKILL.md as hardened -- the dogfood zone. A diff that reaches a
+        # hardened zone must be reviewed by a human; the agent drafts,
+        # the human applies. This job makes the boundary a CI fact, not
+        # a convention: it fails when the range touches a hardened path,
+        # and it NAMES the paths either way so the reviewer sees them in
+        # the log even on a pass. The one escape is a trailer the human
+        # types into the apply/merge commit message:
+        #   Hardened-Zone-Reviewed: yes
+        # Without it, the landing commit of THIS guard would trip the
+        # guard itself (ci.yml is on its own list), and so would any PR
+        # that legitimately carries a reviewed zone change. The marker is
+        # the human's keystroke -- the agent's convention (AGENTS.md) is
+        # issues and drafts, never apply commits, so a marker in a commit
+        # message is evidence a human typed it.
+        # Scheduled runs (repo-rot checks) diff the previous commit; a
+        # lone push with no parent passes vacuously rather than crashing
+        # the guard into a silent red or green.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            RANGE="${{ github.event.pull_request.base.sha }}..HEAD"
+          else
+            if git rev-parse HEAD~1 >/dev/null 2>&1; then
+              RANGE="HEAD~1..HEAD"
+            else
+              echo "no base to diff against (initial push); guard passes vacuously"
+              exit 0
+            fi
+          fi
+          changed=$(git diff --name-only "$RANGE" -- AGENTS.md CLAUDE.md go.mod go.sum \
+              docker-compose.yml .github/workflows/ci.yml .claude/skills \
+              ':(glob)**/SKILL.md')
+          if [ -n "$changed" ]; then
+            echo "hardened paths in this range:"
+            echo "$changed"
+          fi
+          # v3: scan every commit message in the range. On pull_request the
+          # runner checks out the AUTO-MERGE commit (refs/pull/N/merge), so
+          # `git log -1 HEAD` reads GitHub's own merge message -- the branch
+          # commit that carries the trailer is in the range, not at HEAD
+          # (found live on PR #36's first guard run).
+          if git log --format=%B "$RANGE" | grep -q '^Hardened-Zone-Reviewed: yes'; then
+            echo "a commit in this range carries the human review marker; guard passes"
+            exit 0
+          fi
+          if [ -n "$changed" ]; then
+            echo "::error::This range modifies a hardened zone (AGENTS.md's list)"
+            echo "without the review marker. A human applies zone changes: review"
+            echo "the linked issue's patch, apply it yourself, and put the trailer"
+            echo "  Hardened-Zone-Reviewed: yes"
+            echo "in the apply commit's message."
+            exit 1
+          fi
+          echo "no hardened-zone changes in this range; guard passes"
 
       - uses: actions/setup-go@v5
         with:

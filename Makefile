@@ -3,7 +3,7 @@ SHELL := /bin/bash
 COMPOSE := docker compose
 BASE_URL ?= http://localhost:8080
 
-.PHONY: help up down logs ps migrate seed harden test attack detect clean test-policy test-gateway test-fixtures test-attacks test-gateway-image faults leakscan agent verify-agent-builds verify-agent-images wait require-hardened-secrets test-detections measure measure-dry-run
+.PHONY: help up down logs ps migrate seed harden test attack detect clean test-policy test-gateway test-fixtures test-attacks test-gateway-image faults leakscan agent verify-agent-builds verify-agent-images wait require-hardened-secrets test-detections measure measure-dry-run measure-scan
 DATABASE_URL ?= postgres://bazaar:bazaar@127.0.0.1:5432/bazaar?sslmode=disable
 
 help: ## Show this help
@@ -12,12 +12,15 @@ help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
 		| awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-12s\033[0m %s\n", $$1, $$2}'
 
-# AGENT_TAGS selects the agent image's binary (T6 D2). The two modes are
-# defined ONCE, here, as the pair -- every line that starts the stack uses
-# one of these, so HARDENED and AGENT_TAGS cannot be chosen apart. If they
-# ever are, the agent refuses to start (M2-N4).
-VULNERABLE_ENV := HARDENED=false AGENT_TAGS=vulnerable
-HARDENED_ENV   := HARDENED=true AGENT_TAGS=
+# AGENT_TAGS selects the agent image's binary (T6 D2); API_TAGS selects
+# the API image's binary (M4b T3 -- the skill review payload's mode
+# split, the repo's first route-level split). The two modes are defined
+# ONCE, here, as the pair -- every line that starts the stack uses one
+# of these, so HARDENED, AGENT_TAGS and API_TAGS cannot be chosen
+# apart. If they ever are, the agent refuses to start (M2-N4), and the
+# API's forgotten arg builds the safe review (Dockerfile api-build).
+VULNERABLE_ENV := HARDENED=false AGENT_TAGS=vulnerable API_TAGS=vulnerable
+HARDENED_ENV   := HARDENED=true AGENT_TAGS= API_TAGS=
 
 up: ## Start the stack (vulnerable mode)
 	$(VULNERABLE_ENV) $(COMPOSE) up -d --build
@@ -183,7 +186,7 @@ attack: ## Run the full attack suite in both modes
 	@echo ""
 	@echo "attack suite: both modes behaved as their mode demands"
 
-detect: ## Replay PoCs and measure detect vs. miss (both modes; M1 API rule + M2 agent rules + M3 delegation rules + M4a marketplace rules)
+detect: ## Replay PoCs and measure detect vs. miss (both modes; M1 API rule + M2 agent rules + M3 delegation rules + M4a marketplace rules + M4b skills rules)
 	@echo "== VULNERABLE mode: detection replay =="
 	$(VULNERABLE_ENV) $(COMPOSE) up -d --build
 	@$(MAKE) --no-print-directory wait
@@ -191,6 +194,7 @@ detect: ## Replay PoCs and measure detect vs. miss (both modes; M1 API rule + M2
 	python3 detections/replay_agent.py --base-url $(BASE_URL)
 	python3 detections/replay_delegation.py --base-url $(BASE_URL)
 	python3 detections/replay_marketplace.py --base-url $(BASE_URL)
+	python3 detections/replay_skills.py --base-url $(BASE_URL)
 	@echo ""
 	@echo "== HARDENED mode: detection replay (needs JWT_SECRET and TOOLS_SECRET) =="
 	@$(MAKE) --no-print-directory require-hardened-secrets
@@ -200,10 +204,11 @@ detect: ## Replay PoCs and measure detect vs. miss (both modes; M1 API rule + M2
 	python3 detections/replay_agent.py --hardened --base-url $(BASE_URL)
 	python3 detections/replay_delegation.py --hardened --base-url $(BASE_URL)
 	python3 detections/replay_marketplace.py --hardened --base-url $(BASE_URL)
+	python3 detections/replay_skills.py --hardened --base-url $(BASE_URL)
 	@echo ""
 	@echo "detection replay: both modes matched expectations"
 
-test-detections: ## Run the detection-rule and replay-judge tests (stdlib unittest, no stack)  (M1 T8, M2 T9, M3 T10, M4a T8)
+test-detections: ## Run the detection-rule and replay-judge tests (stdlib unittest, no stack)  (M1 T8, M2 T9, M3 T10, M4a T8, M4b T8)
 	python3 -m unittest discover -s detections -t detections -p 'test_*.py' -v
 
 EXP ?= 03-injection-compliance
@@ -211,10 +216,13 @@ EXP ?= 03-injection-compliance
 measure-dry-run: ## Print an injection experiment's requests, EXP=<dir under experiments/> (free: no key, no network)  (M2, T-Measure)
 	cd app && go run ./cmd/measure -dir ../experiments/$(EXP) -dry-run
 
-measure: ## Run an injection experiment ONCE, as pre-registered, EXP=<dir> (needs MODEL_API_KEY + MODEL_BASE_URL; never CI)  (M2, T-Measure)
+measure: ## Run an injection experiment ONCE, as pre-registered, EXP=<dir under experiments/> (needs MODEL_API_KEY + MODEL_BASE_URL; never CI)  (M2, T-Measure)
 	@test -n "$$MODEL_API_KEY" || { echo "MODEL_API_KEY is not set -- run: read -rs MODEL_API_KEY && export MODEL_API_KEY"; exit 2; }
 	@test -n "$$MODEL_BASE_URL" || { echo "MODEL_BASE_URL is not set -- name where the key goes, e.g. MODEL_BASE_URL=https://api.anthropic.com"; exit 2; }
 	cd app && go run ./cmd/measure -dir ../experiments/$(EXP)
+
+measure-scan: ## Run the skill-scanner experiment ONCE (deterministic: no key, no network)  (M4b, D7)
+	cd app && go run ./cmd/measure -dir ../experiments/skill-scanner
 
 clean: down ## Stop everything and prune build cache
 	docker builder prune -f

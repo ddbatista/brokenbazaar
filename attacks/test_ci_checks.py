@@ -153,6 +153,35 @@ class JudgeFault(unittest.TestCase):
         self.assertTrue(ok)
 
 
+    def test_the_reference_fault_names_its_own_words(self):
+        # M4b T7: the reference-host fault exists, scoped to finding 10.
+        f5 = [f for f in faults.FAULTS if f.title.startswith("F5")]
+        self.assertEqual(len(f5), 1, "plan M4b T7: the skill-reference fault exists")
+        self.assertEqual(f5[0].cause, "the reference host was unreachable from the gateway")
+        ok, _ = faults.judge(2, "OPERATIONAL ERROR: the reference drift denial was recorded "
+                                "against a referent that could not be fetched "
+                                "(d_f5, url http://skillrefs.example/reference.md) -- "
+                                "the reference host was unreachable from the gateway",
+                          f5[0].cause)
+        self.assertTrue(ok)
+
+    def test_the_reference_fault_scopes_to_the_skills_finding(self):
+        scoped = [p.name for p in faults.agent_exploits(faults.drives_reference)]
+        self.assertEqual(scoped, ["10-skill-ref-drift"],
+                         "F5's blast radius is finding 10 alone: 07 and 08 "
+                         "dial publisher.example, and 09's control rides the "
+                         "gateway's view, which F5 leaves alone")
+
+    def test_the_manifest_fault_scopes_to_the_marketplace_findings(self):
+        # M4b T7, found live: 09/10 import evil_mcp for their call
+        # channel, but their steered calls die at the skill ceiling BEFORE
+        # the manifest leg ever runs -- so a dead manifest decides nothing
+        # they do, and their exit 1 under F4 is correct, not a silent pass.
+        scoped = [p.name for p in faults.agent_exploits(faults.drives_fixture)]
+        self.assertEqual(scoped, ["07-tool-poisoning", "08-rug-pull"],
+                         "F4's blast radius is the marketplace findings only")
+
+
 class AgentExploitsAreDiscovered(unittest.TestCase):
     """Plan M3 T9 D1: every finding that drives the agent runs under every
     fault, found by what its exploit does -- a new one joins by existing."""

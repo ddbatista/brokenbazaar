@@ -233,6 +233,21 @@ func registerHardened(h *docHandlers, m *memberHandlers, mk *marketplaceHandlers
 		{http.MethodGet, "/orgs/{org_id}/installs", authToken, mk.listInstalls},
 		{http.MethodDelete, "/orgs/{org_id}/installs/{install_id}", authToken, mk.uninstall},
 		{http.MethodPost, "/orgs/{org_id}/installs/{install_id}/reapprove", authToken, mk.reapprove},
+
+		// M4b T3: the skills plane, in BOTH modes -- direct product
+		// surface like the marketplace routes above. Found live at
+		// T5: this table originally never gained them, and hardened
+		// mode -- the only mode where the skills mediation exists at
+		// all -- answered 404 for the member's own authorisation and
+		// the S6 index, while the vulnerable registration carried
+		// them. A control plane that exists in only one mode is not a
+		// mode divergence; it is a missing route. Every entry declares
+		// its auth (authToken); the member/viewer split is the
+		// authz table's cell inside the handlers, exactly as the
+		// install verbs' admin gate is (D8).
+		{http.MethodGet, "/orgs/{org_id}/skills", authToken, mk.skillIndex},
+		{http.MethodPost, "/orgs/{org_id}/skills/{install_id}/authorise", authToken, mk.authoriseSkill},
+		{http.MethodDelete, "/orgs/{org_id}/skills/authorisations/{auth_id}", authToken, mk.revokeSkillAuthorisation},
 	}
 	for _, rt := range routes {
 		pattern := rt.method + " " + rt.pattern
@@ -295,4 +310,16 @@ func registerVulnerable(mux *http.ServeMux, h *docHandlers, m *memberHandlers, m
 	mux.HandleFunc("GET /orgs/{org_id}/installs", requireToken(secret, false, mk.listInstalls))
 	mux.HandleFunc("DELETE /orgs/{org_id}/installs/{install_id}", requireToken(secret, false, mk.uninstall))
 	mux.HandleFunc("POST /orgs/{org_id}/installs/{install_id}/reapprove", requireToken(secret, false, mk.reapprove))
+
+	// M4b T3: the skills plane. GET /orgs/{org_id}/skills is the S6
+	// index answer (the caller's own authorised skills, precedence-
+	// ordered); POST .../skills/{install_id}/authorise is S5, the
+	// member's own trust decision (no user_id in the request -- the
+	// caller IS the actor); DELETE .../skills/authorisations/{auth_id}
+	// is their own retreat. All three are control-plane verbs with no
+	// agent-tool, grammar-rule or internal-route counterpart, either
+	// mode (SR-B9-10, D8's verb set extended, not widened).
+	mux.HandleFunc("GET /orgs/{org_id}/skills", requireToken(secret, false, mk.skillIndex))
+	mux.HandleFunc("POST /orgs/{org_id}/skills/{install_id}/authorise", requireToken(secret, false, mk.authoriseSkill))
+	mux.HandleFunc("DELETE /orgs/{org_id}/skills/authorisations/{auth_id}", requireToken(secret, false, mk.revokeSkillAuthorisation))
 }

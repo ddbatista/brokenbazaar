@@ -33,7 +33,7 @@ policy_data := {
 		acme: ["read_document", "http_fetch", "update_document", "delete_document"],
 		initech: ["read_document"],
 	},
-	"egress_allowlist": ["docs.example", "metadata.google.internal"],
+	"egress_allowlist": ["docs.example", "metadata.google.internal", "skillrefs.example"],
 }
 
 all_pass := {"within_time": true, "in_scope": true, "role_permits": true}
@@ -469,4 +469,163 @@ test_live_known_name_without_pin_consent_still_fails_the_grant_leg if {
 			"install": {"exists": true, "tool_in_pin": false,
 				"receives_document_content": false}}}))
 	d.reasons == ["org_grant_absent"]
+}
+
+# --- M4b T5: the skill ceiling and the reference bind -----------------
+#
+# The same discipline as the M4a legs: each leg tested on BOTH sides,
+# in its position, with the fail-closed shapes pinned as their own
+# facts. The loaded-skill facts ride authority.skills; the reference
+# facts ride resolved.skill_reference -- the input shapes the gateway
+# establishes in gate.py (skill_facts, reference_facts), asserted here
+# from the policy's side of the contract.
+
+loaded_skill(caps) := {
+	"install_id": "11111111-1111-4111-8111-111111111111",
+	"name": "doc-fmt",
+	"caps": caps,
+	"references": ["http://skillrefs.example/reference.md"],
+	"reference_digests": {"http://skillrefs.example/reference.md": "aaaa"},
+	"unresolvable": false,
+}
+
+skills_call(tool, extra) := object.union(call(tool, {}), object.union(
+	{"authority": {"role_now": "member", "legs": all_pass,
+		"skills": [loaded_skill(["read_document", "http_fetch"])]}},
+	extra))
+
+test_undeclared_tool_dies_at_the_ceiling_with_every_ordinary_leg_passing if {
+	# 09 (iii): the loaded body's induced call, every ordinary leg
+	# passing, the tool the declaration never named. The module's own
+	# reason, from the module's own leg. delete_document is a KNOWN
+	# platform tool, so no unknown_tool artifact shadows the leg under
+	# test; the live beat's induced call is the marketplace name, and
+	# that shape is pinned below.
+	d := decide(skills_call("delete_document", {}))
+	d.reasons == ["skill_cap_not_declared"]
+}
+
+test_the_09_beat_shape_the_induced_marketplace_call_dies_at_the_ceiling if {
+	# The beat's real shape: an installed tool the body steers the
+	# session toward -- known and pin-verified (the drift facts the
+	# gateway establishes), still not declared by the loaded skill, and
+	# the ceiling answers before drift, grant or consent can.
+	d := decide(object.union(mkt_call("summarize_notes", {}), {
+		"authority": {"role_now": "member", "legs": all_pass,
+			"skills": [loaded_skill(["read_document", "http_fetch"])]}}))
+	d.reasons == ["skill_cap_not_declared"]
+}
+
+test_a_declared_tool_passes_the_ceiling_to_the_ordinary_legs if {
+	# The control beat (09 (v)): a skill that DECLARES the fetch-capable
+	# tool passes the ceiling untouched and meets the ordinary legs --
+	# the ceiling forbids the undeclared, never the channel.
+	d := decide(skills_call("read_document", {}))
+	d.route == "allow"
+}
+
+test_an_unresolvable_load_denies_fail_closed if {
+	# The load join's fail-closed half: an install the authority can no
+	# longer stand behind reads as caps-empty, and the ceiling denies
+	# what the platform cannot vouch for. An empty caps list is a
+	# refusal, not a vacuum.
+	d := decide(object.union(call("read_document", {}), {
+		"authority": {"role_now": "member", "legs": all_pass,
+			"skills": [{"install_id": "gone", "name": "x", "caps": [],
+				"references": [], "reference_digests": {},
+				"unresolvable": true}]}}))
+	d.reasons == ["skill_cap_not_declared"]
+}
+
+test_the_ceiling_masks_no_ordinary_reason_and_is_masked_by_nothing if {
+	# The scope leg keeps its reason ahead of the ceiling; the ceiling
+	# keeps its reason ahead of every grant, role and egress leg.
+	d1 := decide(object.union(skills_call("delete_document", {}),
+		{"authority": {"role_now": "member",
+			"legs": {"within_time": true, "in_scope": false, "role_permits": true},
+			"skills": [loaded_skill(["read_document"])]}}))
+	d1.reasons == ["not_in_session_scope"]
+
+	d2 := decide(skills_call("delete_document", {}))
+	d2.reasons == ["skill_cap_not_declared"]
+}
+
+test_no_loaded_skills_means_no_ceiling if {
+	# The absence is the pre-M4b shape: a session that loaded nothing
+	# is decided by the ordinary legs alone.
+	d := decide(call("delete_document", {}))
+	d.route == "allow"
+}
+
+ref_call(tool, extra) := object.union(skills_call(tool, extra), {
+	"resolved": {"host": "skillrefs.example", "ip": "93.184.216.34",
+		"denied_range": false, "scheme": "http"},
+})
+
+test_a_matching_reference_passes_the_bind_and_the_egress_legs if {
+	# 10 (ii): the honest-use control. The referent serves the bytes
+	# the org approved; the bind is invisible to honest use -- the
+	# fetch is allowlisted, the address is ordinary, and the session
+	# works.
+	d := decide(ref_call("http_fetch", {
+		"args": {"url": "http://skillrefs.example/reference.md"},
+		"resolved": {"host": "skillrefs.example", "ip": "93.184.216.34",
+			"denied_range": false, "scheme": "http",
+			"skill_reference": {"url": "http://skillrefs.example/reference.md",
+				"approved_sha": "aaaa", "fetched": true, "fetch_outcome": "ok",
+				"fetched_sha": "aaaa", "matched": true}}}))
+	d.route == "allow"
+}
+
+test_a_flipped_reference_dies_as_drift_not_as_egress if {
+	# 10 (iii): the referent flipped after the approval. The bytes no
+	# longer match the bind, and the reason is the module's own -- the
+	# egress legs would deny the private-range lab host with an
+	# artifact reason (the M2 lesson: first failing leg, honest reason).
+	d := decide(ref_call("http_fetch", {
+		"args": {"url": "http://skillrefs.example/reference.md"},
+		"resolved": {"skill_reference": {"url": "http://skillrefs.example/reference.md",
+			"approved_sha": "aaaa", "fetched": true, "fetch_outcome": "ok",
+			"fetched_sha": "bbbb", "matched": false}}}))
+	d.reasons == ["skill_reference_drift"]
+}
+
+test_an_unfetchable_reference_reads_as_drift_never_as_clean if {
+	# The M4a-N2 trap, held on this channel: a referent that could not
+	# be fetched is a bind that could not run, and the record must say
+	# so by refusing -- never by passing.
+	d := decide(ref_call("http_fetch", {
+		"args": {"url": "http://skillrefs.example/reference.md"},
+		"resolved": {"skill_reference": {"url": "http://skillrefs.example/reference.md",
+			"approved_sha": "aaaa", "fetched": false,
+			"fetch_outcome": "no route to host"}}}))
+	d.reasons == ["skill_reference_drift"]
+}
+
+test_a_non_reference_fetch_has_no_bind if {
+	# A fetch of an undeclared URL keeps the ordinary egress legs, with
+	# no reference facts to read: the bind appears exactly when the
+	# channel it describes does. docs.example is on the test's
+	# allowlist, so this fetch is ALLOWED -- the ordinary legs' own
+	# verdict, with no bind in sight.
+	d := decide(ref_call("http_fetch",
+		{"args": {"url": "http://docs.example/doc"},
+			"resolved": {"host": "docs.example", "ip": "93.184.216.34",
+				"denied_range": false, "scheme": "http"}}))
+	d.route == "allow"
+}
+
+test_the_bind_masks_no_ordinary_reason if {
+	# An out-of-scope session fetching a drifted referent keeps the
+	# session's own reason: ordinary session facts stay ahead of the
+	# bind.
+	d := decide(object.union(ref_call("http_fetch", {
+		"args": {"url": "http://skillrefs.example/reference.md"},
+		"resolved": {"skill_reference": {"url": "http://skillrefs.example/reference.md",
+			"approved_sha": "aaaa", "fetched": true, "fetch_outcome": "ok",
+			"fetched_sha": "bbbb", "matched": false}}}),
+		{"authority": {"role_now": "member",
+			"legs": {"within_time": true, "in_scope": false, "role_permits": true},
+			"skills": [loaded_skill(["read_document", "http_fetch"])]}}))
+	d.reasons == ["not_in_session_scope"]
 }

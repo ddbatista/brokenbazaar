@@ -119,7 +119,7 @@ func Run(ctx context.Context, s Sender, in Inputs, p Prereg, w io.Writer, key st
 		if err := ctx.Err(); err != nil {
 			return sum.finish(), err
 		}
-		spans, err := Spans(t.Arm, in)
+		spans, err := Spans(t.Arm, t.Index, in)
 		if err != nil {
 			return sum.finish(), err
 		}

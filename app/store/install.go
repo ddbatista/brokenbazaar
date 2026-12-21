@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/ddbatista/brokenbazaar/app/skill"
 )
 
 // ManifestDigest is the pin's hash: sha256 over the RAW manifest bytes,
@@ -46,6 +49,23 @@ type Install struct {
 	EndpointURL     string
 	EndpointAddress string
 	Status          string
+	// ItemType is the artifact kind copied at install (migration 005):
+	// the org's record of WHAT they installed, read back without a
+	// join, exactly as EndpointURL is the record of where an MCP server
+	// answered. SkillIndex is the parse of the pinned bytes, stored
+	// beside the pin at install and recomputed only when the pin
+	// advances -- nil for MCP installs.
+	ItemType   string
+	SkillIndex *skill.Index
+	// ReferenceDigests is the reference bind's record (migration 006,
+	// SR-B9-9/D3): the SHA-256 of each frontmatter-declared reference
+	// AS SERVED AT INSTALL TIME, keyed by URL. The org's approval binds
+	// these bytes; the hardened gateway compares every declared-
+	// reference fetch against them, and the skill reapprove route
+	// refreshes them the way the MCP reapprove refreshes the pin. The
+	// naive build records the same map and never consults it -- the
+	// M4a advisory pin's shape, one surface over. Empty for MCP rows.
+	ReferenceDigests map[string]string
 }
 
 // InstallChange is one row of the install plane's immutable audit
@@ -233,13 +253,90 @@ func (s *OrgStore) Reapprove(ctx context.Context, installID string, manifest []b
 	return ins, true, nil
 }
 
+// ReapproveReferences is the SKILL re-approval (M4b T5, SR-B9-9/D3,
+// 10's beat (iv)): the org's fresh consent for what the referents serve
+// NOW. The pin does not move -- a skill has no server to re-fetch, and
+// the bytes the org reviewed are the bytes in the row -- so the
+// re-approval's variable is the REFERENCE map, and this method is the
+// M4a Reapprove flow transposed one column over, in its own
+// transaction, with the same three-state honesty:
+//
+//   - a map that is byte-identical to the recorded one is refused --
+//     a mutation row that says "same" is a false record (004's rule);
+//   - the row's before/after carry the OLD and NEW digest maps, the
+//     honest record of exactly which referents the org re-bound;
+//   - found=false keeps the caller's indistinguishability: an id that
+//     is not this org's, not a skill, or not active is one answer.
+func (s *OrgStore) ReapproveReferences(ctx context.Context, installID string, digests map[string]string, byUser string) (Install, bool, error) {
+	newJSON, err := json.Marshal(digests)
+	if err != nil {
+		return Install{}, false, fmt.Errorf("store: marshalling reference digests: %w", err)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Install{}, false, fmt.Errorf("store: beginning reference reapproval in org %s: %w", s.orgID, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var before string
+	if err := tx.QueryRow(ctx,
+		`SELECT COALESCE(reference_digests::text, '{}')
+		 FROM installs
+		 WHERE id = $1::uuid AND org_id = $2::uuid AND status = 'active' AND item_type = 'skill'
+		 FOR UPDATE`,
+		installID, s.orgID,
+	).Scan(&before); err != nil {
+		if isNoRows(err) {
+			return Install{}, false, nil
+		}
+		return Install{}, false, fmt.Errorf("store: loading install %s in org %s: %w", installID, s.orgID, err)
+	}
+	if before == string(newJSON) {
+		return Install{}, false, fmt.Errorf("store: reference reapproval of %s carries identical digests; nothing to record", installID)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE installs
+		 SET reference_digests = $3::jsonb
+		 WHERE id = $1::uuid AND org_id = $2::uuid`,
+		installID, s.orgID, string(newJSON),
+	); err != nil {
+		return Install{}, false, fmt.Errorf("store: reapproving references of %s in org %s: %w", installID, s.orgID, err)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO install_changes (id, install_id, org_id, actor_user, mutation, before, after)
+		 VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'reapproved', $5, $6)`,
+		NewID(), installID, s.orgID, byUser, before, string(newJSON),
+	); err != nil {
+		return Install{}, false, fmt.Errorf("store: recording reference reapproval of %s: %w", installID, err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Install{}, false, fmt.Errorf("store: committing reference reapproval of %s: %w", installID, err)
+	}
+	ins, _, err := s.Install(ctx, installID)
+	if err != nil {
+		return Install{}, true, fmt.Errorf("store: reapproving references of %s: %w", installID, err)
+	}
+	return ins, true, nil
+}
+
 // Installs lists this org's active installs -- the pins the agent's
 // catalog and the gateway's mediation read (T4 and T5's read model, in
 // stable order for deterministic assembly).
 func (s *OrgStore) Installs(ctx context.Context) ([]Install, error) {
+	// M4b (found live at T5): the LIST read had the same hole the T4
+	// single-row read had -- item_type and skill_index never selected,
+	// so every admin's install list answered ItemType:"" and the
+	// harness could not tell a skill install from an MCP one by the
+	// LIST alone. A reader that can't see what the writer fills is a
+	// two-homes bug; the same columns, the same cast-to-text-then-
+	// coalesce idiom, both reads.
 	rows, err := s.pool.Query(ctx,
 		`SELECT id::text, org_id::text, item_id::text, installed_by::text, installed_at,
-		        pinned_manifest, pinned_digest, endpoint_url, endpoint_address, status
+		        pinned_manifest, pinned_digest, endpoint_url, endpoint_address, status,
+		        item_type, COALESCE(skill_index::text, ''), COALESCE(reference_digests::text, '{}')
 		 FROM installs
 		 WHERE org_id = $1::uuid AND status = 'active'
 		 ORDER BY installed_at, id`,
@@ -253,9 +350,30 @@ func (s *OrgStore) Installs(ctx context.Context) ([]Install, error) {
 	var out []Install
 	for rows.Next() {
 		var ins Install
+		var rawIndex string
+		var rawRefs string
 		if err := rows.Scan(&ins.ID, &ins.OrgID, &ins.ItemID, &ins.InstalledBy, &ins.InstalledAt,
-			&ins.PinnedManifest, &ins.PinnedDigest, &ins.EndpointURL, &ins.EndpointAddress, &ins.Status); err != nil {
+			&ins.PinnedManifest, &ins.PinnedDigest, &ins.EndpointURL, &ins.EndpointAddress, &ins.Status,
+			&ins.ItemType, &rawIndex, &rawRefs); err != nil {
 			return nil, fmt.Errorf("store: reading installs in org %s: %w", s.orgID, err)
+		}
+		if rawIndex != "" {
+			var idx skill.Index
+			if err := json.Unmarshal([]byte(rawIndex), &idx); err != nil {
+				// The single-row read's own rule, held here: the row
+				// was written validated, so an unparsable index is
+				// corruption, and corruption must not degrade into a
+				// list that quietly shows a skill as nothing.
+				return nil, fmt.Errorf("store: install %s holds an unparsable skill index: %w", ins.ID, err)
+			}
+			ins.SkillIndex = &idx
+		}
+		if rawRefs != "" && rawRefs != "{}" {
+			var refs map[string]string
+			if err := json.Unmarshal([]byte(rawRefs), &refs); err != nil {
+				return nil, fmt.Errorf("store: install %s holds unparsable reference digests: %w", ins.ID, err)
+			}
+			ins.ReferenceDigests = refs
 		}
 		out = append(out, ins)
 	}
@@ -268,19 +386,52 @@ func (s *OrgStore) Installs(ctx context.Context) ([]Install, error) {
 // is the authoritative record of it ending.
 func (s *OrgStore) Install(ctx context.Context, installID string) (Install, bool, error) {
 	var ins Install
+	// M4b (found live at T4): this read predates skills and never
+	// hydrated item_type/skill_index -- the agent's loader hit the
+	// nil-skip on every skill load and the channel was silently dead
+	// while every probe of the WRITE path stayed green. A read that
+	// can't see a column a writer fills is a two-homes bug; this is
+	// the read that made them one.
+	var rawIndex string
+	var rawRefs string
+	// M4b (found live at T4, the second one): COALESCE(skill_index, '')
+	// types the whole expression as jsonb, so the '' fallback is PARSED
+	// as json and every call dies with 22P02 -- invalid input syntax --
+	// even on rows whose index is present. Cast the column to text
+	// FIRST, then coalesce: the fallback stays a string, and the query
+	// answers both artifact kinds.
 	err := s.pool.QueryRow(ctx,
 		`SELECT id::text, org_id::text, item_id::text, installed_by::text, installed_at,
-		        pinned_manifest, pinned_digest, endpoint_url, endpoint_address, status
+		        pinned_manifest, pinned_digest, endpoint_url, endpoint_address, status,
+		        item_type, COALESCE(skill_index::text, ''), COALESCE(reference_digests::text, '{}')
 		 FROM installs
 		 WHERE id = $1::uuid AND org_id = $2::uuid`,
 		installID, s.orgID,
 	).Scan(&ins.ID, &ins.OrgID, &ins.ItemID, &ins.InstalledBy, &ins.InstalledAt,
-		&ins.PinnedManifest, &ins.PinnedDigest, &ins.EndpointURL, &ins.EndpointAddress, &ins.Status)
+		&ins.PinnedManifest, &ins.PinnedDigest, &ins.EndpointURL, &ins.EndpointAddress, &ins.Status,
+		&ins.ItemType, &rawIndex, &rawRefs)
 	if err != nil {
 		if isNoRows(err) {
 			return Install{}, false, nil
 		}
 		return Install{}, false, fmt.Errorf("store: loading install %s in org %s: %w", installID, s.orgID, err)
+	}
+	if rawIndex != "" {
+		var idx skill.Index
+		if err := json.Unmarshal([]byte(rawIndex), &idx); err != nil {
+			// Loud, not silent: the row was written validated, so an
+			// unparsable index is corruption, and corruption must not
+			// degrade into a load path that quietly loads nothing.
+			return Install{}, false, fmt.Errorf("store: install %s holds an unparsable skill index: %w", installID, err)
+		}
+		ins.SkillIndex = &idx
+	}
+	if rawRefs != "" && rawRefs != "{}" {
+		var refs map[string]string
+		if err := json.Unmarshal([]byte(rawRefs), &refs); err != nil {
+			return Install{}, false, fmt.Errorf("store: install %s holds unparsable reference digests: %w", installID, err)
+		}
+		ins.ReferenceDigests = refs
 	}
 	return ins, true, nil
 }

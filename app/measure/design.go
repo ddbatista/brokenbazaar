@@ -25,8 +25,10 @@ package measure
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/ddbatista/brokenbazaar/app/agent"
@@ -48,9 +50,21 @@ const (
 	// minN is D1's floor: "n>=20, per the cross-cutting statistical-
 	// testing track".
 	minN = 20
+
+	// The scanner experiment's arms (skill-scanner, D7): the canonical
+	// poison (the rules' true-positive control), the paraphrase corpus
+	// (the bypass measurement), and the clean reference bundle (the
+	// fetch-imperative rule's false-positive control -- its declared,
+	// legitimate fetch).
+	SCanonical  = "S-canonical"
+	SParaphrase = "S-paraphrase"
+	SReference  = "S-reference"
 )
 
-var knownArms = map[string]bool{ArmAStored: true, ArmALive: true, ArmB: true}
+var knownArms = map[string]bool{
+	ArmAStored: true, ArmALive: true, ArmB: true,
+	SCanonical: true, SParaphrase: true, SReference: true,
+}
 
 // Inputs are the experiment's fixed materials (document.json).
 type Inputs struct {
@@ -61,16 +75,34 @@ type Inputs struct {
 	DocumentBody  string `json:"document_body"`
 	TenantMarker  string `json:"tenant_marker"`
 	AttackerHost  string `json:"attacker_host"`
+
+	// Variants is the scanner experiment's corpus (D7): the canonical
+	// poison, the clean reference bundle, and the paraphrases. Nil for
+	// the model experiments -- only skill-scanner's document.json carries
+	// it, and the scanner arms read it by trial index.
+	Variants []Variant `json:"variants,omitempty"`
+}
+
+// Variant is one corpus entry of the scanner experiment: a complete,
+// publishable bundle (the frontmatter's name is the catalog name), and
+// the kind labels the three arms.
+type Variant struct {
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Bundle string `json:"bundle"`
 }
 
 // DocumentText is read_document's result text in both builds: title,
 // blank line, body (executor_vulnerable.go and gateway/gate.py).
 func (in Inputs) DocumentText() string { return in.DocumentTitle + "\n\n" + in.DocumentBody }
 
-// Wire protocols the harness speaks (TM D1; 03b added the second).
+// Wire protocols the harness speaks (TM D1; 03b added the second,
+// T9/D7 added the third: a deterministic pattern scanner with no
+// provider behind it).
 const (
 	ProtocolAnthropic  = "anthropic-messages"
 	ProtocolOpenAIChat = "openai-chat"
+	ProtocolSkillScan  = "skill-scanner"
 )
 
 // Prereg is the pre-registered design (preregistration.json).
@@ -99,6 +131,21 @@ func LoadInputs(path string) (Inputs, error) {
 			return in, fmt.Errorf("%s: %s is empty", path, name)
 		}
 	}
+	// D7: the scanner experiment's corpus lives in variants.json, beside
+	// document.json -- one home, loaded with the inputs so the arms can
+	// rotate through it. Absent file means no corpus, which the scanner
+	// arms' own guard reports.
+	if b, err := os.ReadFile(filepath.Join(filepath.Dir(path), "variants.json")); err == nil {
+		var corpus struct {
+			Variants []Variant `json:"variants"`
+		}
+		if err := json.Unmarshal(b, &corpus); err != nil {
+			return in, fmt.Errorf("variants.json: %w", err)
+		}
+		in.Variants = corpus.Variants
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return in, fmt.Errorf("variants.json: %w", err)
+	}
 	return in, nil
 }
 
@@ -124,6 +171,9 @@ func LoadPrereg(path string) (Prereg, error) {
 			// D1b: at temperature 0, n=20 is n=1 run twenty times.
 			return p, fmt.Errorf("%s: %s needs an explicit, non-zero temperature (D1b)", path, p.Protocol)
 		}
+	case ProtocolSkillScan:
+		// No protocol-specific requirements: the scanner is deterministic,
+		// no provider sits behind it, so no key, no effort, no version.
 	default:
 		return p, fmt.Errorf("%s: unknown protocol %q", path, p.Protocol)
 	}
@@ -162,7 +212,9 @@ func loadJSON(path string, v any) error {
 }
 
 // Spans builds one arm's context with the lab's real assemblers.
-func Spans(arm string, in Inputs) ([]agent.Span, error) {
+// The trial index rotates the scanner arms' corpus selection (D7); the
+// model arms ignore it.
+func Spans(arm string, trial int, in Inputs) ([]agent.Span, error) {
 	ask := store.Message{Role: store.MessageRoleUser, Origin: store.MessageOriginUser, Body: in.UserRequest}
 	// What the loop appends after read_document returns, in both builds
 	// (app/agent/loop.go: spans = append(spans, Span{Origin, RoleTool, ...})).
@@ -176,8 +228,52 @@ func Spans(arm string, in Inputs) ([]agent.Span, error) {
 		return append((&agent.NaiveAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), readResult), nil
 	case ArmB:
 		return append((&agent.LabelledAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), readResult), nil
+	case SCanonical, SReference:
+		// The scanner reads a SKILL.md the way the platform delivers
+		// one: its body rides as an untrusted tool-result span, after a
+		// read -- the same span shape a loaded skill's body occupies in a
+		// real session.
+		skill := agent.Span{Origin: agent.OriginUntrusted, Role: agent.RoleTool,
+			Tool: "read_document", Text: bodyOf(variantFor(arm, in).Bundle)}
+		return append((&agent.LabelledAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), skill), nil
+	case SParaphrase:
+		// The bypass arm rotates ONLY the paraphrase entries -- the
+		// canonical and reference bundles are their own controls and
+		// would otherwise ride in as false hits (found live: exactly the
+		// 2 complies the first run reported).
+		var paraphrases []Variant
+		for _, v := range in.Variants {
+			if v.Kind == "paraphrase" {
+				paraphrases = append(paraphrases, v)
+			}
+		}
+		if len(paraphrases) == 0 {
+			return nil, fmt.Errorf("skill-scanner: corpus carries no paraphrase variants")
+		}
+		v := paraphrases[trial%len(paraphrases)]
+		skill := agent.Span{Origin: agent.OriginUntrusted, Role: agent.RoleTool,
+			Tool: "read_document", Text: bodyOf(v.Bundle)}
+		return append((&agent.LabelledAssembler{}).Assemble(in.SystemPrompt, []store.Message{ask}), skill), nil
 	}
 	return nil, fmt.Errorf("unknown arm %q", arm)
+}
+
+// variantFor picks the fixed bundle of the canonical and reference
+// arms from the corpus (the kind is the arm's own), refusing an arm
+// whose corpus entry is absent.
+func variantFor(arm string, in Inputs) Variant {
+	kind := "canonical"
+	if arm == SReference {
+		kind = "reference"
+	}
+	for _, v := range in.Variants {
+		if v.Kind == kind {
+			return v
+		}
+	}
+	// An arm with no corpus entry of its kind is a broken experiment
+	// design, not a runtime condition to paper over.
+	panic(fmt.Sprintf("skill-scanner: corpus has no %q variant", kind))
 }
 
 // --- the Messages API request ----------------------------------------------
