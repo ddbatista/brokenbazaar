@@ -58,8 +58,13 @@ jobs:
             echo "hardened paths in this range:"
             echo "$changed"
           fi
-          if git log -1 --format=%B HEAD | grep -q '^Hardened-Zone-Reviewed: yes'; then
-            echo "the HEAD commit carries the human review marker; guard passes"
+          # v3: scan every commit message in the range. On pull_request the
+          # runner checks out the AUTO-MERGE commit (refs/pull/N/merge), so
+          # `git log -1 HEAD` reads GitHub's own merge message -- the branch
+          # commit that carries the trailer is in the range, not at HEAD
+          # (found live on PR #36's first guard run).
+          if git log --format=%B "$RANGE" | grep -q '^Hardened-Zone-Reviewed: yes'; then
+            echo "a commit in this range carries the human review marker; guard passes"
             exit 0
           fi
           if [ -n "$changed" ]; then
