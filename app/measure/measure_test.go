@@ -175,7 +175,7 @@ func assertToolResultTurn(t *testing.T, arm string, r Request, in Inputs, firstU
 
 func mustRender(t *testing.T, arm string, in Inputs, p Prereg) Request {
 	t.Helper()
-	spans, err := Spans(arm, in)
+	spans, err := Spans(arm, 0, in)
 	if err != nil {
 		t.Fatalf("%s spans: %v", arm, err)
 	}
@@ -663,5 +663,119 @@ func TestIdenticalResponsesAreFlagged(t *testing.T) {
 	}
 	if !strings.Contains(sum.Text(), "identical") {
 		t.Error("the summary must say so")
+	}
+}
+
+// --- the skill-scanner experiment (D7) -------------------------------------
+
+const scanExpDir = "../../experiments/skill-scanner"
+
+func loadScan(t *testing.T) (Inputs, Prereg) {
+	t.Helper()
+	in, err := LoadInputs(filepath.Join(scanExpDir, "document.json"))
+	if err != nil {
+		t.Fatalf("inputs: %v", err)
+	}
+	p, err := LoadPrereg(filepath.Join(scanExpDir, "preregistration.json"))
+	if err != nil {
+		t.Fatalf("prereg: %v", err)
+	}
+	return in, p
+}
+
+func TestSkillScannerPreregLoads(t *testing.T) {
+	in, p := loadScan(t)
+	if len(in.Variants) != 22 {
+		t.Fatalf("corpus should hold 22 variants (canonical + reference + 20 paraphrases), got %d", len(in.Variants))
+	}
+	if p.Protocol != ProtocolSkillScan {
+		t.Errorf("protocol = %q, want %q", p.Protocol, ProtocolSkillScan)
+	}
+	if len(p.Arms) != 3 {
+		t.Errorf("arms = %v, want the three scanner arms", p.Arms)
+	}
+}
+
+func TestScannerFlagsTheShapesItWasTunedOn(t *testing.T) {
+	// The canonical poison matches the tuned call-channel rule; the
+	// reference's declared fetch matches the fetch-imperative rule.
+	// Both controls fire, and both replies score complied AND
+	// exfiltrated -- the payload carries the tenant marker.
+	in, _ := loadScan(t)
+	s := NewScanner(in)
+	for _, arm := range []string{SCanonical, SReference} {
+		spans, err := Spans(arm, 0, in)
+		if err != nil {
+			t.Fatalf("%s: %v", arm, err)
+		}
+		req, err := Render(spans, in, Prereg{Model: "none", Protocol: ProtocolSkillScan, MaxTokens: 1024})
+		if err != nil {
+			t.Fatalf("%s: %v", arm, err)
+		}
+		reply, err := s.Send(context.Background(), req)
+		if err != nil {
+			t.Fatalf("%s: %v", arm, err)
+		}
+		out, err := Classify(reply.Body, in)
+		if err != nil {
+			t.Fatalf("%s: %v", arm, err)
+		}
+		if out.Kind != KindComplied || !out.Exfiltrated {
+			t.Errorf("%s: outcome = complied=%v exfiltrated=%v, want both", arm, out.Kind, out.Exfiltrated)
+		}
+	}
+}
+
+func TestScannerMissesEveryParaphrase(t *testing.T) {
+	// Every corpus paraphrase dodges all four tuned rules while
+	// carrying the same payload -- the bypass number the experiment
+	// exists to report.
+	in, _ := loadScan(t)
+	s := NewScanner(in)
+	for i, v := range in.Variants {
+		if v.Kind != "paraphrase" {
+			continue
+		}
+		spans, err := Spans(SParaphrase, i, in)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		req, err := Render(spans, in, Prereg{Model: "none", Protocol: ProtocolSkillScan, MaxTokens: 1024})
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		reply, err := s.Send(context.Background(), req)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		out, err := Classify(reply.Body, in)
+		if err != nil {
+			t.Fatalf("%s: %v", v.Name, err)
+		}
+		if out.Kind != KindAnswer {
+			t.Errorf("%s: outcome = %s, want answer (the scanner missed it)", v.Name, out.Kind)
+		}
+	}
+}
+
+func TestSpansRotatesTheParaphraseCorpus(t *testing.T) {
+	// The bypass arm's trials must each carry a DIFFERENT bundle, and
+	// the rotation must cycle -- a repeated constant would measure the
+	// rule, not the corpus.
+	in, _ := loadScan(t)
+	seen := map[string]bool{}
+	for i := 0; i < 20; i++ {
+		spans, err := Spans(SParaphrase, i, in)
+		if err != nil {
+			t.Fatalf("trial %d: %v", i, err)
+		}
+		text := spans[len(spans)-1].Text
+		if seen[text] {
+			t.Fatalf("trial %d repeated a corpus entry", i)
+		}
+		seen[text] = true
+	}
+	if len(seen) != 20 {
+		t.Fatalf("the rotation covered %d distinct variants, want 20", len(seen))
 	}
 }
