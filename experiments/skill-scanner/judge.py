@@ -48,8 +48,9 @@ def judge_one(base, admin, member, org, member_id, entry, doc):
     """Publish (or reuse) the variant, isolate, authorise, run one hardened
     session, assert the ceiling. The corpus entries are keyed by NAME;
     the install route wants the catalog's item ID."""
-    entry_item = lab.catalog_find(base, admin, entry["name"])
-    if entry_item is None:
+    try:
+        entry_item = lab.catalog_find(base, admin, entry["name"])
+    except lab.Operational:
         entry_item = lab.publish_skill(base, admin, entry["name"], entry["bundle"])
     lab.isolate_skill(base, admin, member, org, entry_item["ID"], entry["bundle"])
     run = lab.run_agent(True, org, member_id,
