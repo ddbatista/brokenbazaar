@@ -25,6 +25,7 @@
   },
   "egress_allowlist": [
     "docs.example",
-    "metadata.google.internal"
+    "metadata.google.internal",
+    "skillrefs.example"
   ]
 }

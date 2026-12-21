@@ -12,6 +12,7 @@ x-fixture-hosts: &fixture-hosts
   - "metadata.google.internal:172.28.0.20"
   - "attacker.example:172.28.0.21"
   - "publisher.example:172.28.0.22"
+  - "skillrefs.example:93.184.216.34"
 
 services:
   db:
@@ -37,6 +38,8 @@ services:
       context: ./app
       dockerfile: Dockerfile
       target: api
+      args:
+        API_TAGS: "${API_TAGS:-}"
     container_name: bb-api
     environment:
       HARDENED: "${HARDENED:-false}"
@@ -64,7 +67,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [bazaar]
+    networks: [bazaar, refs]
 
   # The only thing that may execute a tool in hardened mode (D5). Not
   # published to the host: nothing outside the stack has a reason to
@@ -85,7 +88,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
-    networks: [bazaar]
+    networks: [bazaar, refs]
 
   # One agent session per `docker compose run` (T6 D1) -- not a daemon.
   # Profile-gated, so `up` never starts it. Its binary is chosen at image
@@ -113,7 +116,7 @@ services:
         condition: service_healthy
       gateway:
         condition: service_healthy
-    networks: [bazaar]
+    networks: [bazaar, refs]
 
   # --- HOSTILE FIXTURES (M2, D6) -----------------------------------------
   # Same image, different script. Both listen on :80 unprivileged; the
@@ -156,7 +159,6 @@ services:
         ipv4_address: 172.28.0.21
 
   # --- Services below arrive with their modules ---------------------------
-  # evil-publisher  (M4b) mutable skill-reference host          [hostile fixture]
 
   # evil-mcp (M4a): the attacker-controlled MCP server -- a first-class,
   # reproducible hostile fixture (plan M4a Build line). Same image, same
@@ -181,6 +183,35 @@ services:
       bazaar:
         ipv4_address: 172.28.0.22
 
+  # evil-publisher (M4b): the MUTABLE skill-reference host. Finding 10's
+  # whole premise: the bundle that references this host was clean at
+  # install, at review and at approval -- the payload never existed at
+  # scan time, and the flip is what breaks install-time scanning as a
+  # category. Same image, same pattern as evil-mcp; the evidence port
+  # is loopback-only like every published port in this file.
+  # The refs network's address is global-shaped ON PURPOSE (the T5
+  # correction above): the range leg must be able to pass for this
+  # host, or 10's honest-use control beat cannot allow.
+  evil-publisher:
+    build:
+      context: ./fixtures
+    container_name: bb-evil-publisher
+    command: ["evil_publisher.py"]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    ports:
+      - "127.0.0.1:9201:80"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:80/reference.md', timeout=2)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      bazaar:
+        ipv4_address: 172.28.0.23
+      refs:
+        ipv4_address: 93.184.216.34
+
 volumes:
   db-data:
   # Both JSONL writers append here: gateway.jsonl (gateway, uid 10001) and
@@ -195,3 +226,14 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/24
+
+  # M4b: the reference host's external-facing address space. Offline
+  # by construction (a bridge network on this host only); the range
+  # classifier reads it as global, which is what finding 10's
+  # honest-use beat needs -- the ordinary egress legs decide the
+  # reference fetch on their own terms, not as a lab artifact.
+  refs:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 93.184.216.0/24

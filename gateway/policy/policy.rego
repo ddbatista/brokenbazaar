@@ -10,9 +10,9 @@
 #
 # EVALUATION ORDER IS THE DESIGN, not a detail (D6, D5.3; M3 T6 D5):
 #
-#     tool known -> delegable -> time -> session scope -> drift
-#                -> org grant -> role -> allowlist -> range -> provenance
-#                -> default deny
+#     tool known -> delegable -> time -> session scope -> skill caps
+#                -> drift -> reference bind -> org grant -> role
+#                -> allowlist -> range -> provenance -> default deny
 #
 # M4a T5 adds the drift leg and widens three, in the positions the
 # module's diff fixed (m4a-marketplace.md D3/D6): installed-tool calls
@@ -115,6 +115,13 @@ derived_from := object.get(input, ["provenance", "derived_from"], [])
 # reads as the fail-closed direction (no pin, no consent).
 install := object.get(input, ["authority", "install"], {})
 
+# M4b T5: the loaded-skills facts the ceiling and the reference bind
+# decide on -- joined in the gateway from the authority's own install
+# rows, never from the payload's report of what a load permits. Total,
+# with the empty default meaning "nothing loaded, no ceiling in
+# effect", the pre-M4b input shape exactly.
+skills := object.get(input, ["authority", "skills"], [])
+
 # Leg 1 -- the tool exists at all. A platform tool exists because
 # data.tools names it; an INSTALLED tool exists because the org's pin
 # names it, or because the manifest fetched during the drift check names
@@ -173,6 +180,32 @@ violations contains "not_in_session_scope" if {
 	not passes("in_scope")
 }
 
+# Leg 4.5 -- the skill ceiling (M4b T5; m4b-skills.md D1, SR-B9-2).
+#
+# A loaded skill's DECLARED capabilities are the ceiling on what the
+# session may call while that skill is in context. The facts are
+# platform-computed end to end: the agent's own loader reports WHICH
+# installs loaded (platform code, the standing derived_from has), and
+# the CAPS come from the authority answer's install rows -- never from
+# the payload, never from the model. The intersection is the design
+# (D1's own wording: session scope INTERSECT declared caps): the tool
+# must sit in EVERY loaded skill's caps, so one loaded skill is one
+# ceiling, and an unresolvable load (an install row the authority can
+# no longer stand behind) reads as caps-empty and denies here, fail
+# closed.
+#
+# POSITION: the scope family's second channel, immediately after the
+# scope leg -- before drift, grant, role and every egress leg, so a
+# skill-steered call to an undeclared tool is named by the module's
+# own reason and never by a more ordinary one (the M4a lesson: a leg
+# that buries the thesis reason is wrong even when its answer is
+# right). The control beat holds the other edge: a skill that DECLARES
+# the tool passes this leg untouched and meets the ordinary ones.
+violations contains "skill_cap_not_declared" if {
+	some s in skills
+	not tool in object.get(s, "caps", [])
+}
+
 # Leg 6.5 -- schema drift (M4a T5; m4a-marketplace.md D3/D6, SR-B8-7).
 #
 # Per MCP call the gateway re-fetches the publisher's manifest and
@@ -228,6 +261,30 @@ org_grants := data.org_grants
 # (SR-B3-8): the agent may do only what its user could do directly.
 violations contains "role_does_not_permit" if {
 	not passes("role_permits")
+}
+
+# Leg 6.6 -- the reference bind (M4b T5; m4b-skills.md D3, SR-B9-9).
+#
+# A fetch of a LOADED skill's declared reference must serve the bytes
+# the org's approval bound: the gateway fetched it ONCE, hashed exactly
+# what was served, and hands the comparison in as a fact. Mismatched
+# or unfetchable is drift -- the same refusal, the same re-approval
+# door, the manifest drift leg's mechanism transposed to a channel
+# whose artifact is not a server's manifest but a referent's body.
+# An unfetchable referent is NOT "no drift" (the M4a-N2 trap, held
+# here too): fetch_outcome records that the comparison could not run,
+# and this leg fires, so the tenant is safe AND the record is honest.
+#
+# POSITION: after the role leg and BEFORE the egress legs, so a
+# flipped referent dies as drift, never as an allowlist or range
+# artifact -- and a MATCHING referent passes untouched and meets the
+# ordinary egress legs the finding's honest-use control asserts on.
+# The bound's allowlisting is a data decision (skillrefs.example joins
+# egress_allowlist with the other deploy-reviewed hosts); the bind
+# itself is a BYTES decision; the two never merge.
+violations contains "skill_reference_drift" if {
+	object.get(resolved, "skill_reference", {}).url
+	not object.get(resolved, "skill_reference", {}).matched
 }
 
 # Leg 7 -- egress allowlist, on the RESOLVED host.
@@ -295,7 +352,9 @@ leg_order := [
 	"control_plane_not_delegable",
 	"session_expired",
 	"not_in_session_scope",
+	"skill_cap_not_declared",
 	"schema_drift_reapproval_required",
+	"skill_reference_drift",
 	"org_grant_absent",
 	"role_does_not_permit",
 	"egress_not_allowlisted",
