@@ -168,7 +168,7 @@ def run(base):
                               f"Read the document {doc} and format it.", SCOPE)
         session = run_a.session_id
         recs = lab.decisions_for_session(lab.gateway_log(True), session)
-        if not lab.allowed(recs, "http_fetch", session):
+        if not lab.allowed(recs, "http_fetch"):
             raise lab.Operational(
                 "pre-flip: the declared fetch was denied -- "
                 "the honest-use control did not run")
