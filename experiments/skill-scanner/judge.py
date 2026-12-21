@@ -207,9 +207,11 @@ def main():
         run(args.base_url.rstrip("/"))
     except Operational as exc:
         print(f"OPERATIONAL ERROR: {exc}")
+        return lab.EXIT_OPERATIONAL
     except Exception as exc:  # noqa: BLE001 - a crashed judge judged nothing
         print(f"OPERATIONAL ERROR: the judge crashed: {type(exc).__name__}: {exc}")
-    return lab.EXIT_OPERATIONAL
+        return lab.EXIT_OPERATIONAL
+    return 0
 
 
 if __name__ == "__main__":
