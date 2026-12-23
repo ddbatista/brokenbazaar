@@ -97,7 +97,7 @@ make faults   # a broken gate must never read as "control held" (hardened)
 | `experiments/` | Pre-registered real-model measurements, each run once, outside CI (M2 D1b/D1c — **a layout amendment**, recorded in `threat-models/m2-agent-gateway.md` §8). `make measure` reads the key from `MODEL_API_KEY` only |
 | `coverage/` | Framework map + **declared non-coverage** |
 | `writeups/` | Blog-grade, one per finding |
-| `learn/` | The guided track: one guide per module, written for a learner rather than a reviewer, with paths, challenges and knowledge checks. Guides change no product code and quote only facts CI asserts (**a layout amendment**: it was not in the M0 reservations, and was added after M4b to make the finished modules teach). [Start here](learn/README.md) |
+| `learn/` | The guided track: one guide per module, written for a learner rather than a reviewer, with paths, challenges and knowledge checks. Guides change no product code and quote only facts CI asserts (**a layout amendment**: it was not in the M0 reservations; recorded in [`learn/README.md`](learn/README.md), added after M4b to make the finished modules teach). |
 | `infra/` | Reserved — deployment topology is out of scope for now |
 | `spvs/` | Pipeline self-assessment (M6) |
 
