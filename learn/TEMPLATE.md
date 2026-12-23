@@ -217,5 +217,5 @@ Answers to the knowledge check and to the challenges go in `learn/mN/SOLUTIONS.m
 ## Every page
 
 - Every page in `learn/`, including `assessment.md` and `SOLUTIONS.md`, opens with the standing disclaimer, as the blockquote directly under its title, with the same text as the one at the top of this page.
-- Use the course words from the track README's [Units](README.md#units): module, lab, control demo. Avoid "scenario", "learning experience", and "L1/L2/L3" for the phases.
+- Use terms as the [glossary](glossary.md) defines them, and avoid its [words to avoid](glossary.md#words-to-avoid).
 - A guide links to the glossary for a term the first time it uses it, and does not define the term again.
