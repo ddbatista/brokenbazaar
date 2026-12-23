@@ -53,6 +53,10 @@ Every finding names the boundary it crosses.
 
 **Why B9 is its own boundary.** B5 is mediated by the gateway: every tool call passes a deterministic policy. (M2 D2 once deferred an LLM judge to M4a; the M4a diff closed that deferral by citation — the baseline's `SR-B5-1` forbids a gate that consults a tool's self-description, so every M4a decision point is deterministic and behaviour-vs-declaration belongs to detection. See `threat-models/m4a-marketplace.md` D9.) B4 says untrusted content is wrapped and marked as data, never concatenated as instructions. A poisoned *skill* defeats both by construction — it never crosses B5 (it enters at context-assembly time, before any tool call exists), and B4's rule is inapplicable because a skill *is* instructions the agent is meant to obey.
 
+## Learn it
+
+To work through the modules as a course, with guided labs, three paths by experience and a completion checklist, start at [`learn/`](learn/README.md).
+
 ## Run it
 
 Requires Docker only.
@@ -93,6 +97,7 @@ make faults   # a broken gate must never read as "control held" (hardened)
 | `experiments/` | Pre-registered real-model measurements, each run once, outside CI (M2 D1b/D1c — **a layout amendment**, recorded in `threat-models/m2-agent-gateway.md` §8). `make measure` reads the key from `MODEL_API_KEY` only |
 | `coverage/` | Framework map + **declared non-coverage** |
 | `writeups/` | Blog-grade, one per finding |
+| `learn/` | The guided track: one guide per module, written for a learner rather than a reviewer, with paths, challenges and knowledge checks. Guides change no product code and quote only facts CI asserts (**a layout amendment**: it was not in the M0 reservations; recorded in [`learn/README.md`](learn/README.md), added after M4b to make the finished modules teach). |
 | `infra/` | Reserved — deployment topology is out of scope for now |
 | `spvs/` | Pipeline self-assessment (M6) |
 
