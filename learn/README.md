@@ -103,3 +103,5 @@ Answers live in each module's `SOLUTIONS.md`, in a separate file so that you cho
 ## What this is not
 
 This track is a set of Markdown guides and the `make` targets you already have. It has no web application, no LMS, no accounts, no scoreboard and no flags. Everything runs on your machine. The one exception is optional: the Advanced path's real-model experiments (`make measure`) send prompts to a model provider you configure, using your own key.
+
+Writing or changing a guide? The shape and the rules every guide follows are in [`TEMPLATE.md`](TEMPLATE.md).
