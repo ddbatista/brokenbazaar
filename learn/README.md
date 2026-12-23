@@ -35,7 +35,7 @@ The audience is security practitioners, so no path assumes you are new to securi
 |---|---|---|
 | **Beginner** | You know web AppSec and are new to LLM agents | Sections 1–6 (objectives, prerequisites, architecture, then for each lab: exploit, defend, regression) and the knowledge check |
 | **Intermediate** | You have shipped or reviewed LLM features | Everything in Beginner, plus section 7 (the detection exercise) and **at least one kind (a) challenge** |
-| **Advanced** | You build or red-team agent platforms | Everything in Intermediate, plus every challenge, `make faults`, the module's threat-model diff, its experiments where it has any, and a capstone: a threat-model diff for a hypothetical module, written with M0's method |
+| **Advanced** | You build or red-team agent platforms | Everything in Intermediate, plus every challenge, `make faults`, the module's threat-model diff, its experiments where it has any. Once for the whole course, a capstone in M0: a threat-model diff for a hypothetical module, written with M0's method |
 
 **The course's success criterion is the Intermediate path.** Someone who has never seen this repo should finish M2 on it able to explain, exploit, defend and recognise. That criterion is **open, awaiting a pilot**: it is met only when a practitioner new to the repo has done it under observation.
 
@@ -94,7 +94,7 @@ No lab needs a model API key or an account anywhere: the agent in every lab runs
 Completion is **self-declared from evidence**. Nobody grades you, and there is no score to submit. Each guide will end with this checklist, filled in for its own labs:
 
 - [ ] **Exploit.** Every lab's exploit exits **0** against the vulnerable build and **1** against the hardened build, and I can point to the output line that proves each result. Exit **2** is an operational error and never counts.
-- [ ] **Defend.** For every lab, I can name the control that denied it and the reason it gave (for an agent lab, the gateway leg and denial reason in `gateway.jsonl`), and I can answer the guide's *why this control, at this layer* question.
+- [ ] **Defend.** For every lab, I can name the control that denied it and the reason it gave (for an agent lab, the denying leg and its reason in the gateway's record, `gateway.jsonl`), and I can answer the guide's *why this control, at this layer* question.
 - [ ] **Explain.** I scored **at least 80%** on the knowledge check, with **every core question correct**. The check has 8–12 questions, each mapped to one of the module's objectives. Two of those objectives are marked *core*.
 - [ ] **Recognise.** I answered at least one kind (a) challenge in all four parts: boundary, leaf, missing control and evidence.
 
@@ -103,3 +103,5 @@ Answers live in each module's `SOLUTIONS.md`, in a separate file so that you cho
 ## What this is not
 
 This track is a set of Markdown guides and the `make` targets you already have. It has no web application, no LMS, no accounts, no scoreboard and no flags. Everything runs on your machine. The one exception is optional: the Advanced path's real-model experiments (`make measure`) send prompts to a model provider you configure, using your own key.
+
+Writing or changing a guide? The shape and the rules every guide follows are in [`TEMPLATE.md`](TEMPLATE.md).
