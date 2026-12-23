@@ -6,6 +6,8 @@ This page is for whoever writes a module guide. It fixes the shape every guide h
 
 A guide is `learn/mN/README.md`, where `N` is the module (`m0`, `m1`, `m2`, `m3`, `m4a`, `m4b`). The same directory holds `assessment.md`, `SOLUTIONS.md` and any `check_*.py` scripts that grade challenges. A guide changes no product code, and no file outside `learn/`.
 
+Three things this page refers to are **planned, not built yet**: the glossary (`learn/glossary.md`), the guide checker (`learn/check.py`, run by `make test-learn`), and the learner commands `make labs`, `make lab N=NN` and `make reset`. Where a rule below says the checker *will* verify something, a guide must follow the rule now, so that the checker passes when it lands.
+
 ## The shape
 
 Every guide has the same sections in the same order. The module has a **frame** (sections 1–3, then 8 and 9). Sections **4–7 repeat once per lab**, inside that lab's own heading. The labs come in finding order, followed by any control demo.
@@ -41,7 +43,9 @@ Every guide has the same sections in the same order. The module has a **frame** 
 ## Completion checklist
 ````
 
-The headings are exact, because tools read them. `make labs` will list a module's labs from its `## Lab NN` headings, where `NN` is the two-digit number of a directory `attacks/NN-*/`. The guide checker will verify the shape against this page. Both are planned and not built yet. Put any other headings under a numbered section, never between them.
+The headings are exact, because tools will read them. `make labs` will list a module's labs from its `## Lab NN` headings, where `NN` is the two-digit number of a directory `attacks/NN-*/`, and the checker will verify the shape against this page. Put any other headings under a numbered section, never between them.
+
+Sections 4–7 repeat, so their anchors are not stable (GitHub numbers repeated anchors). To point at a lab, link its `## Lab NN` heading, not one of its sections.
 
 ### Path tags
 
@@ -49,11 +53,11 @@ Every numbered heading ends in one tag: the **lowest** path that does that secti
 
 | Tag | Path | Sections it marks |
 |---|---|---|
-| `[B]` | Beginner and up | 1–6, and 9 |
+| `[B]` | Beginner and up | 1–6, 9, and M0's Guided threat modelling |
 | `[I]` | Intermediate and up | 7, and every kind (a) challenge |
-| `[A]` | Advanced only | kind (b) and (c) challenges, and the Advanced paragraphs below |
+| `[A]` | Advanced only | kind (b) and (c) challenges, the capstone, and the Advanced paragraphs below |
 
-A section can contain material for a higher path than its heading. Mark that material with a paragraph that starts with the tag, such as **`[A]`** `make faults` …, so that a Beginner knows to skip it. Never mark material for a lower path inside a higher-tagged section.
+A section can contain material for a higher path than its heading. Open that material's paragraph with its tag, such as **`[A]`** *Run `make faults`…*, so that a Beginner knows to skip it.
 
 ### Declared N/A
 
@@ -67,35 +71,44 @@ MCP01 is a control with no finding of its own, so there is no attack for a rule 
 
 A missing heading and a forgotten section look the same. A declared one can be told apart.
 
-**M0 is the one structural exception.** It has no finding, so in place of the lab headings it has one section, `## Guided threat modelling [B]`, between 3 and 8. Sections 4–7 are not declared in M0, because there is no lab to declare them inside.
+**M0 has no finding**, so it has no lab headings. It declares that once, and puts *Guided threat modelling* where the labs would be:
+
+```markdown
+## Labs — not applicable
+
+M0 has no finding: sections 4–7 are replaced by Guided threat modelling, below.
+
+## Guided threat modelling [B]
+```
 
 ## What each section does
 
 ### 1. Objectives
 
-- Each objective is one sentence, starts with something the learner can be seen doing ("name", "run", "trace", "show"), and ends with the outcome it serves in brackets: *(explain)*, *(exploit)*, *(defend)* or *(recognise)*.
-- Every one of the four outcomes has at least one objective.
-- Exactly **two** objectives are marked **core**. Every knowledge-check question on a core objective must be answered correctly to complete the module.
+- Each objective is one sentence, starts with something the learner can be seen doing ("name", "run", "trace", "show"), and ends with the outcome it serves in brackets: *(explain)*, *(exploit)*, *(defend)* or *(recognise)*. The track is built around those four outcomes, so each of them has at least one objective.
+- Exactly **two** objectives are marked **core**. The bar for the knowledge check is in [The knowledge check](#the-knowledge-check).
 
 ### 2. Prerequisites
 
-The module must stand alone. For each concept from an earlier module, give a link to its glossary entry (`learn/glossary.md`) and one sentence. **Never write "complete MN first".** End by linking the track README's [What you need today](README.md#what-you-need-today) for setup, without restating it.
+The module must stand alone. For each concept from an earlier module, give a link to its glossary entry and one sentence. **Never write "complete MN first".** For setup, link the track README's [What you need today](README.md#what-you-need-today), and do not restate it.
 
 ### 3. Architecture
 
-What the learner needs to hold in their head before the first lab: the components involved, the trust boundaries this module covers, and where the control will sit. Cite the threat-model diff's sections rather than redrawing it.
+What the learner needs to hold in their head before the first lab: the components involved, the trust boundaries this module covers, and where the control will sit. Cite the module's threat model rather than redrawing it: `threat-models/mN-*.md`, or for M0, the baseline `threat-models/v0-baseline.md`.
 
-**`[A]`** Read the module's threat-model diff (`threat-models/mN-*.md`) in full, with one frame saying what to look for.
+**`[A]`** Read the module's threat model in full, with one frame saying what to look for.
 
 ### 4. Guided exploitation
 
 In this order:
 
-1. Which build to run, with the commands. The vulnerable build is `make up`.
+1. Bring up the vulnerable build with the commands in the track README's [What you need today](README.md#what-you-need-today).
 2. What to read first, as framed citations (see [Citing and quoting](#citing-and-quoting)).
-3. How to run the exploit. Today that is `python3 attacks/NN-<name>/exploit.py`; when `make lab N=NN` lands, it replaces this.
-4. **The evidence line.** Quote the vulnerable-mode `stdout_contains` marker from the finding's `expected.json`, and say it is what proves the result. The exploit must exit **0**.
+3. How to run the exploit. Today that is `python3 attacks/NN-<name>/exploit.py`. When `make lab N=NN` lands, it replaces this.
+4. **The evidence.** Quote the vulnerable-mode markers from the finding's `expected.json` (`stdout_contains`), and say they are what prove the result. The exploit must exit **0**. Quote only the markers for this module's variants. If a marker belongs to a later module's variant, such as 03's `least-privilege` lines, which are M3's, do not quote it: frame it as "come back after M3".
 5. One prompt for the learner, such as *"what did the agent trust that it should not have?"*
+
+**A control demo has no exploit.** Its section 4 shows what the control protects and where, without an attack. Its section 6 runs the check that asserts the control. For MCP01, that is `make leakscan`.
 
 ### 5. Defensive implementation
 
@@ -105,26 +118,31 @@ Open with this sentence, verbatim:
 
 Then:
 
-1. Run `make harden` (it needs `JWT_SECRET` and `TOOLS_SECRET` exported in the shell, never a `.env`) and the same exploit again. It must exit **1**.
-2. Quote the hardened-mode marker from `expected.json`. For an agent lab, this is the gateway's denial reason, such as `egress_not_allowlisted`, and the learner names the **denying leg** it comes from. For an API lab, it is the API's response.
+1. Bring up the hardened build with `make harden` (setup is in [What you need today](README.md#what-you-need-today)), and run the same exploit again. It must exit **1**.
+2. Quote the hardened-mode markers from `expected.json`, again only those for this module's variants. What they are depends on the lab:
+   - **An agent lab** prints the gateway's own record of the run, read from `gateway.jsonl`. Its marker is a denial reason, such as `egress_not_allowlisted`. The learner names the **denying leg**: the policy check that produced that reason, which is the first one to fail.
+   - **An API lab** (01, 02) prints the exploit's verdict, `CONTROL HOLDS`. The learner names the check in the API that refused the request.
+   - **Some labs also carry a positive-control marker**, such as 08's `ALLOWED, executed`. It shows that the legitimate path still works under the control. Say so, so that the learner does not read it as the attack getting through.
 3. Point to the control in the code and to its `defenses/` document, as framed citations.
 4. Ask the section's question, verbatim: ***why this control, at this layer?***
 
-End the section with this sidebar, adapted only by filling in the lab:
+End an agent lab's section 5 with this sidebar. Fill in only the lab:
 
-> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. The evidence contract needs the gateway's own record of why a call was refused, and a block nobody can explain must never read as "control held". To put the shipped build back: `git stash`, then `make reset`.
+> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". To put the shipped build back: `git stash`, then `make reset`.
 
-`make reset` does not exist yet. Until it does, guides write `git stash`, then `make down && make up && make migrate && make seed`, and switch to the sentence above when it lands.
+An API lab uses the same sidebar with its middle replaced: *"Against your patch, the exploit exits 1 whenever nothing leaks. That shows this one input no longer works, not that your fix is correct."*
+
+Until `make reset` exists, write *"`git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](README.md#what-you-need-today)"*, and switch to the sentence above when it lands.
 
 ### 6. Regression validation
 
 What makes this finding a regression test rather than a demo:
 
-- Read the finding's `expected.json` with the learner: one exit code and one set of markers per mode.
+- Read the finding's `expected.json` with the learner: one exit code and one list of markers per mode.
 - Explain why the markers matter. A bare exit code would let an exploit pass because an endpoint returned 404.
 - Run `make attack`, which runs every exploit in both modes and asserts each one, and find this lab's result in its output.
 
-**`[A]`** For an agent lab, `make faults` breaks the gate for real (the policy engine removed, the gateway stopped) and checks that every agent exploit exits **2**, never 1. Ask why a broken control must not look like a working one.
+**`[A]`** For an agent lab, run `make faults` against the hardened stack. Cite its `make faults` entry in [`attacks/README.md`](../attacks/README.md#amendment-m2-t7-d2-exploits-that-attack-the-agent) for what it breaks, rather than restating the list. Ask why a broken control must not look like a working one.
 
 ### 7. Detection exercise
 
@@ -136,28 +154,28 @@ What makes this finding a regression test rather than a demo:
 
 ### 8. Independent challenges
 
-At least **one kind (a)** challenge, tagged `[I]`, plus at least one of kind (b) or (c), tagged `[A]`. Each challenge has its own subheading, `### 8.K — kind (x): <title> [tag]`, and says what the learner hands in. M0's kind (a) is "derive the leaves for this other product's stated assumption". M0's section 8 also holds the Advanced capstone: a threat-model diff for a hypothetical module, written with M0's method.
+At least **one kind (a)** challenge, tagged `[I]`, plus at least one of kind (b) or (c), tagged `[A]`. Each challenge has its own subheading, `### 8.K — kind (x): <title> [tag]`, and says what the learner hands in. The kinds and their rules are in [Challenges](#challenges).
 
-See [Challenges](#challenges) for the kinds and the rules.
+M0's kind (a) is "derive the leaves for this other product's stated assumption". M0's section 8 also holds the course's one **capstone**, tagged `[A]`: a threat-model diff for a hypothetical module, written with M0's method. It is best done last, after the other modules.
 
 ### 9. Knowledge assessment
 
-Link to `assessment.md` and state the bar: **at least 80%, with every core question correct**. Do not put questions in the guide.
+Link to `assessment.md` and state its bar, as given in [The knowledge check](#the-knowledge-check). Do not put questions in the guide.
 
 ### Completion checklist
 
-Copy the checklist from the track README's [Completion](README.md#completion) section and fill it in for the module's labs: one Exploit and one Defend line per lab, naming its markers.
+Copy the checklist from the track README's [Completion](README.md#completion) section and fill it in for the module's labs: one Exploit and one Defend line per lab, naming its markers and, for an agent lab, its denying leg. A control demo gets one line instead: its check passes, and the learner can answer *why this control, at this layer?*
 
 ## Citing and quoting
 
 A guide **owns** only what never moves with the code: its objectives, the order things happen in, its prompts and its questions. Everything else it cites.
 
-**Cite heading anchors, never line ranges.** Link to a heading, such as `../attacks/03-indirect-injection/README.md#the-control`. Never use `#L53-L80`, and never write "lines 53–80". Lines move with every edit. Headings rarely do, and the checker can resolve an anchor that breaks.
+**Cite heading anchors, never line ranges.** Link to a heading, such as `../../attacks/03-indirect-injection/README.md#the-control` from a guide in `learn/mN/`. Never use `#L53-L80`, and never write "lines 53–80". Lines move with every edit. Headings rarely do, and when one does, a broken anchor can be found.
 
 **Frame every citation.** Each link gets one sentence saying what to read in it and what to skip:
 
 ```markdown
-Read [The bug](../attacks/03-indirect-injection/README.md#the-bug-a-delegation-bug-not-a-prompt-bug)
+Read [The bug](../../attacks/03-indirect-injection/README.md#the-bug-a-delegation-bug-not-a-prompt-bug)
 for why this is a delegation bug. Skip the least-privilege variant: that is M3's lesson, so come back
 to it after M3.
 ```
@@ -166,11 +184,10 @@ The existing finding READMEs were written for reviewers, and several carry later
 
 **Quote only what CI asserts.** A guide may quote verbatim only:
 
-- the `stdout_contains` markers in a finding's `expected.json`, which `make attack` asserts in both modes;
-- the gateway denial reasons those markers name, such as `egress_not_allowlisted`;
+- the `stdout_contains` markers in a finding's `expected.json`, which `make attack` asserts in both modes. These include the gateway denial reasons they contain, such as `egress_not_allowlisted`;
 - the expectations the replay scripts in `detections/` assert under `make detect`.
 
-Put each quote in backticks and name the file it comes from, so that the checker can confirm it is still there. Anything else, such as a code excerpt, a function name or a field in a log record, is described in the guide's own words and cited by link. Then a change to the code turns CI red or breaks a link, instead of leaving a guide that is quietly wrong.
+Quote each one exactly as it appears, and name the file it comes from in the same sentence. The checker will confirm every quote is still in its file. Anything else, such as a code excerpt, a function name or a field in a log record, is described in the guide's own words and cited by link. Then a change to the code turns CI red or breaks a link, instead of leaving a guide that is quietly wrong.
 
 ## Challenges
 
@@ -178,7 +195,7 @@ No challenge plants anything in the product. There are three kinds:
 
 - **(a) Recognise.** A short excerpt, written for the challenge in the shape of a public pattern, of code, a configuration or a design. The learner hands in four parts: the **boundary** crossed, the **threat-tree leaf**, the **missing control**, and the **evidence** that would prove it.
 - **(b) Extend the defence.** The learner writes a detection rule or a policy test against data an existing finding already recorded. A stdlib-only `learn/mN/check_<name>.py` grades it, exiting 0 on pass and printing why on fail.
-- **(c) Vary the attack.** The learner reaches a bug that is already planted through a different input, and shows the exploit's evidence line for it.
+- **(c) Vary the attack.** The learner reaches a bug that is already planted through a different input. They show the same kind of evidence the lab's exploit prints, such as the tenant's document arriving at the attacker's collector.
 
 The edge rules:
 
@@ -188,17 +205,17 @@ The edge rules:
 
 ## Solutions
 
-Answers to the knowledge check and to the challenges go in `learn/mN/SOLUTIONS.md`, a separate file, so that the learner chooses when to look. It is deliberately not named `ANSWER-KEY.md`.
+Answers to the knowledge check and to the challenges go in `learn/mN/SOLUTIONS.md`, a separate file, so that the learner chooses when to look. It is an **open zone**, like the rest of `learn/`, and it is deliberately not named `ANSWER-KEY.md`.
 
 - For each question, give the answer and say **why each wrong option is wrong**.
 - **Never restate how a bug was planted**: not the commit, not why a real developer would write it, not who wrote it. That is the finding's `ANSWER-KEY.md`. Link to it.
 
 ## The knowledge check
 
-`learn/mN/assessment.md` has **8 to 12 questions**. Each question names the objective it tests, and says whether that objective is core. The bar is **at least 80% overall, with every core question correct**.
+`learn/mN/assessment.md` has **8 to 12 multiple-choice questions**, each with one correct option. Each question names the objective it tests and says whether that objective is core. Each core objective has at least one question. The bar is **at least 80% overall, with every core question correct**.
 
 ## Every page
 
 - Every page in `learn/`, including `assessment.md` and `SOLUTIONS.md`, opens with the standing disclaimer, as the blockquote directly under its title, with the same text as the one at the top of this page.
-- Use the course words from the track README's [Units](README.md#units): module, lab, control demo. Avoid "scenario" and "learning experience".
+- Use the course words from the track README's [Units](README.md#units): module, lab, control demo. Avoid "scenario", "learning experience", and "L1/L2/L3" for the phases.
 - A guide links to the glossary for a term the first time it uses it, and does not define the term again.
