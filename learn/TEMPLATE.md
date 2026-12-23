@@ -6,7 +6,7 @@ This page is for whoever writes a module guide. It fixes the shape every guide h
 
 A guide is `learn/mN/README.md`, where `N` is the module (`m0`, `m1`, `m2`, `m3`, `m4a`, `m4b`). The same directory holds `assessment.md`, `SOLUTIONS.md` and any `check_*.py` scripts that grade challenges. A guide changes no product code, and no file outside `learn/`.
 
-Three things this page refers to are **planned, not built yet**: the glossary (`learn/glossary.md`), the guide checker (`learn/check.py`, run by `make test-learn`), and the learner commands `make labs`, `make lab N=NN` and `make reset`. Where a rule below says the checker *will* verify something, a guide must follow the rule now, so that the checker passes when it lands.
+Two things this page refers to are **planned, not built yet**: the guide checker (`learn/check.py`, run by `make test-learn`), and the learner commands `make labs`, `make lab N=NN` and `make reset`. Where a rule below says the checker *will* verify something, a guide must follow the rule now, so that the checker passes when it lands.
 
 ## The shape
 
@@ -90,7 +90,7 @@ M0 has no finding: sections 4–7 are replaced by Guided threat modelling, below
 
 ### 2. Prerequisites
 
-The module must stand alone. For each concept from an earlier module, give a link to its glossary entry and one sentence. **Never write "complete MN first".** For setup, link the track README's [What you need today](README.md#what-you-need-today), and do not restate it.
+The module must stand alone. For each concept from an earlier module, give a link to its entry in the [glossary](glossary.md) and one sentence. **Never write "complete MN first".** For setup, link the track README's [What you need today](README.md#what-you-need-today), and do not restate it.
 
 ### 3. Architecture
 
@@ -217,5 +217,5 @@ Answers to the knowledge check and to the challenges go in `learn/mN/SOLUTIONS.m
 ## Every page
 
 - Every page in `learn/`, including `assessment.md` and `SOLUTIONS.md`, opens with the standing disclaimer, as the blockquote directly under its title, with the same text as the one at the top of this page.
-- Use the course words from the track README's [Units](README.md#units): module, lab, control demo. Avoid "scenario", "learning experience", and "L1/L2/L3" for the phases.
+- Use terms as the [glossary](glossary.md) defines them, and avoid its [words to avoid](glossary.md#words-to-avoid).
 - A guide links to the glossary for a term the first time it uses it, and does not define the term again.

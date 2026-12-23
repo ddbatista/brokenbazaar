@@ -23,9 +23,7 @@ Every module is built around four outcomes. They are the course's whole philosop
 
 ## Units
 
-- **Module:** one trust-boundary chapter (M0–M5) and the course unit: one guide, one set of objectives, one knowledge check.
-- **Lab:** one finding, worked through in both modes. A module contains zero or more labs.
-- **Control demo:** a control with no finding of its own, shown working. An example is the audit redaction in M2 (MCP01).
+The course has three units: the [module](glossary.md#module), which is the course unit; the [lab](glossary.md#lab), which is one finding; and the [control demo](glossary.md#control-demo). Every term this track uses is defined once, in the [glossary](glossary.md).
 
 ## Three paths, one guide
 
