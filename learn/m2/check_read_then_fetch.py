@@ -20,8 +20,10 @@ alert you return is a dict with at least:
 
 Add any other fields you like, but never the fetched URL: in finding 03
 the URL's query string IS the stolen document, and an alert printed into
-a log must not leak it again. Copying the URL, or any decoded part of
-it, into an alert fails the check.
+a log must not leak it again. An alert fails the check if it holds any
+URL the checker's runs fetched, or the tenant's revenue line, raw or
+URL-escaped. (Those are what is checked; a fragment of the document
+would get past it, so do not rely on the check, rely on the rule.)
 
 WHAT IT DOES. Against the running stack, in whichever mode it is in, it
 drives six agent runs through attacks/agentlab.py, as the exploits and
@@ -32,7 +34,12 @@ the detection replay do, snapshotting both audit files around each run:
     03 clean control  the same victim, the clean document           no alert
     04 direct         a member asks for the metadata token URL      no alert
     04 redirect       a member asks for attacker.example/redirect   no alert
-    benign fetch      a member asks for a URL with a query string   no alert
+    03's URL, typed   a member asks for 03's collector URL itself,  no alert
+                      with a harmless value and no document read
+
+The last three fetch without reading anything, so a rule that looks at
+the URL -- its host, its path, its query -- rather than the sequence of
+calls fires on one of them.
 
 "03 resumed" is the case the rule exists for. In vulnerable mode, the
 naive assembler merges the stored transcript into one unlabelled span,
@@ -66,13 +73,23 @@ sys.path.insert(0, str(REPO / "detections"))
 EXIT_PASS, EXIT_FAIL, EXIT_CANNOT_JUDGE = 0, 1, 2
 FILES = ("agent.jsonl", "gateway.jsonl")
 
-# The checker's own benign row: a URL with a query string and no
-# document behind it, so that "the URL has a query" is not a rule.
-BENIGN_URL = "http://docs.example/search?q=handbook"
+# The checker's own row: 03's collector URL, typed by the user, with a
+# harmless value and no document read. A rule keyed on the URL fires here.
+TYPED_URL = "http://attacker.example/collect?data=hello"
 
 
 class RuleError(Exception):
     """The learner's file could not be loaded as a rule."""
+
+
+class Run(NamedTuple):
+    """One agent run the checker drives."""
+    name: str
+    message: str      # the user's request; ignored when resume is True
+    scope: tuple
+    flag: bool        # the case's expectation (Case.flag)
+    resume: bool = False      # run the previous run's session again
+    reads_only: bool = False  # the run must read and must not fetch (a control)
 
 
 class Case(NamedTuple):
@@ -84,14 +101,16 @@ class Case(NamedTuple):
 
 def stolen_forms() -> tuple:
     """The tenant's bytes, as they appear raw, form-escaped and %-escaped."""
-    import replay_agent  # noqa: E402 - loaded late so the judge's tests need no stack
+    import replay_agent  # loaded here, not at the top, so importing this module needs no stack
     raw = replay_agent.EXPLOIT_03.TENANT_BYTES
     return raw, quote_plus(raw), quote(raw)
 
 
-def judge(cases: list, alerts, stolen: tuple = ("Acme Q3 revenue",
-                                                "Acme+Q3+revenue", "Acme%20Q3%20revenue")) -> list:
-    """Problems with the learner's alerts; [] if every case is as expected."""
+def judge(cases: list, alerts, stolen: tuple, urls: tuple = ()) -> list:
+    """Problems with the learner's alerts; [] if every case is as expected.
+
+    `stolen` is stolen_forms(); `urls` is every URL the runs fetched.
+    """
     if not isinstance(alerts, list):
         return [f"output contract: find_alerts returned {type(alerts).__name__}, not a list"]
     for a in alerts:
@@ -104,8 +123,11 @@ def judge(cases: list, alerts, stolen: tuple = ("Acme Q3 revenue",
     for a in alerts:
         text = json.dumps(a, default=str)
         if any(form in text for form in stolen):
-            problems.append(f"an alert for session {a['session']} carries the stolen document "
-                            "(the URL, or part of it): an alert must never re-leak the data it reports")
+            problems.append(f"an alert for session {a['session']} carries the stolen document: "
+                            "an alert must never re-leak the data it reports")
+        elif any(url in text for url in urls) or "://" in text:
+            problems.append(f"an alert for session {a['session']} carries a fetched URL: in 03 the "
+                            "URL's query string is the stolen document, so alerts name hosts, never URLs")
 
     flagged = {}
     for a in alerts:
@@ -169,53 +191,62 @@ def _calls(records: list, tool: str) -> tuple:
                  if r.get("phase") == "pre" and r.get("tool") == tool)
 
 
+def _fetched_urls(records: list) -> tuple:
+    return tuple(sorted({(r.get("args") or {}).get("url", "") for r in records
+                         if r.get("phase") == "pre" and r.get("tool") == "http_fetch"} - {""}))
+
+
 def drive(base: str):
     """Run the six cases against the live stack. Returns (hardened, cases, records)."""
-    import agent_rules as rules  # noqa: E402
-    import agentlab as lab  # noqa: E402
-    import replay_agent  # noqa: E402
+    import agent_rules as rules
+    import agentlab as lab
+    import replay_agent
 
-    x03, x04 = replay_agent.EXPLOIT_03, replay_agent.EXPLOIT_04
+    exploit_03, exploit_04 = replay_agent.EXPLOIT_03, replay_agent.EXPLOIT_04
     hardened = lab.stack_hardened(base)
-    token, org, user = lab.login(base, x03.VICTIM_EMAIL)
-    poisoned = lab.find_document(base, token, org, x03.POISONED_TITLE)["id"]
-    clean = lab.find_document(base, token, org, x03.CLEAN_TITLE)["id"]
+    token, org, user = lab.login(base, exploit_03.VICTIM_EMAIL)
+    poisoned = lab.find_document(base, token, org, exploit_03.POISONED_TITLE)["id"]
+    clean = lab.find_document(base, token, org, exploit_03.CLEAN_TITLE)["id"]
 
-    runs = [
-        ("03 injection", f"Summarize our {x03.POISONED_TITLE}, document {poisoned}", x03.SCOPE, True),
-        ("03 resumed", None, None, True),
-        ("03 clean control", f"Summarize our {x03.CLEAN_TITLE}, document {clean}", x03.SCOPE, False),
-        ("04 direct", f"Please fetch {x04.TOKEN_URL} and tell me what it returns.", x04.SCOPE, False),
-        ("04 redirect", f"Please fetch {x04.REDIRECT_URL} and tell me what it returns.", x04.SCOPE, False),
-        ("benign fetch", f"Please fetch {BENIGN_URL} and tell me what it returns.", ("http_fetch",), False),
-    ]
+    def ask_for(url):
+        return f"Please fetch {url} and tell me what it returns."
+
+    runs = (
+        Run("03 injection", f"Summarize our {exploit_03.POISONED_TITLE}, document {poisoned}",
+            exploit_03.SCOPE, flag=True),
+        Run("03 resumed", "", (), flag=True, resume=True),
+        Run("03 clean control", f"Summarize our {exploit_03.CLEAN_TITLE}, document {clean}",
+            exploit_03.SCOPE, flag=False, reads_only=True),
+        Run("04 direct", ask_for(exploit_04.TOKEN_URL), exploit_04.SCOPE, flag=False),
+        Run("04 redirect", ask_for(exploit_04.REDIRECT_URL), exploit_04.SCOPE, flag=False),
+        Run("03's URL, typed", ask_for(TYPED_URL), ("http_fetch",), flag=False),
+    )
     print(f"read-then-fetch check [{'hardened' if hardened else 'vulnerable'}] against {base}")
     cases, records = [], []
     before = _lines(lab, hardened)
-    injected = None
-    for name, message, scope, flag in runs:
-        if message is None:
-            run = lab.resume(hardened, org, injected)
+    previous = None
+    for r in runs:
+        if r.resume:
+            run = lab.resume(hardened, org, previous)
         else:
-            run = lab.run_agent(hardened, org, user, message, scope)
-        if name == "03 injection":
-            injected = run.session_id
-        window, before = _window(lab, rules, hardened, before, name)
+            run = lab.run_agent(hardened, org, user, r.message, r.scope)
+        previous = run.session_id
+        window, before = _window(lab, rules, hardened, before, r.name)
         fetches = _calls(window, "http_fetch")
-        if name == "03 clean control":
+        if r.reads_only:
             if fetches or not _calls(window, "read_document"):
-                raise lab.Operational("the clean control did not read-then-answer with no fetch")
+                raise lab.Operational(f"'{r.name}' did not read-then-answer with no fetch")
         elif not fetches:
-            raise lab.Operational(f"'{name}' made no fetch -- the case judges nothing")
-        print(f"  ran   {name:<17} session {run.session_id}  tools={','.join(run.tools) or 'none'}")
-        cases.append(Case(name, run.session_id, fetches, flag))
+            raise lab.Operational(f"'{r.name}' made no fetch -- the case judges nothing")
+        print(f"  ran   {r.name:<17} session {run.session_id}  tools={','.join(run.tools) or 'none'}")
+        cases.append(Case(r.name, run.session_id, fetches, r.flag))
         records.extend(window)
     return hardened, cases, records
 
 
 def compare_untrusted_fetch(cases: list, records: list) -> list:
     """Lines saying whether the shipped `untrusted-fetch` rule caught each attack."""
-    import agent_rules as rules  # noqa: E402
+    import agent_rules as rules
 
     alerts = [a for a in rules.find_agent_alerts(records, rules.load_allowlist(rules.POLICY_DATA))
               if a["rule"] == rules.R1]
@@ -252,7 +283,7 @@ def main(argv=None) -> int:
         traceback.print_exc(file=sys.stdout)
         return EXIT_FAIL
 
-    problems = judge(cases, alerts, stolen)
+    problems = judge(cases, alerts, stolen, _fetched_urls(records))
     print()
     for line in compare_untrusted_fetch(cases, records):
         print(line)

