@@ -80,11 +80,11 @@ make up && make migrate && make seed                     # the vulnerable build:
 JWT_SECRET=<secret> TOOLS_SECRET=<secret> make harden    # the hardened build: the same exploits exit 1
 ```
 
-Each secret can be any value of **at least 8 characters**: M2's leak check refuses shorter ones. `make attack` and `make detect` run both builds in one go, so they need the two secrets the same way, on their own command line.
+Each secret can be any value of **at least 8 characters**: M2's leak check refuses shorter ones.
 
-Run `make migrate` and `make seed` once per fresh stack. `make up` and `make harden` switch between the builds and keep the database, and `make down` removes it. Running either command a second time against the same database fails today; a later change makes both safe to repeat.
+Run `make migrate` and `make seed` once per fresh stack: running either a second time against the same database fails today, and a later change makes both safe to repeat. `make up` and `make harden` switch between the builds and keep the database, and `make down` removes it.
 
-Give the secrets on the command line, as above. Do **not** `export` them in your shell, and do not put them in a `.env` file. Either way they would reach the vulnerable build too, the next time you run `make up`, and it would quietly stop behaving like the vulnerable build: one of M1's planted weaknesses disappears.
+Give the secrets on the command line of the command that needs them, as above. Do **not** `export` them in your shell, and do not put them in a `.env` file. Either way they would reach the vulnerable build the next time you run `make up`, and it would quietly stop behaving like the vulnerable build: one of M1's planted weaknesses disappears. `make attack` and `make detect` run both builds in one go and need the secrets for their hardened half, so give them on their command line too. Their vulnerable half then runs without that weakness, and none of their checks depends on it.
 
 No lab needs a model API key or an account anywhere: the agent in every lab runs a deterministic scripted model. The first `make up` downloads base images. Whether everything works with the network off after that has not been verified yet.
 
