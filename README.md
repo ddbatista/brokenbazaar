@@ -70,16 +70,17 @@ make down        # stop and remove volumes
 Every defense is behind a `HARDENED` flag, so the same PoC can be shown working, then failing:
 
 ```bash
-make up          # vulnerable  — attacks exit 0
-make harden      # hardened    — the same attacks exit non-zero
+make up                                                 # vulnerable — attacks exit 0
+JWT_SECRET=<secret> TOOLS_SECRET=<secret> make harden   # hardened — the same attacks exit non-zero
 ```
+
+Hardened mode refuses to start without the two secrets. Each can be any value of at least 8 characters, such as the output of `openssl rand -hex 16`. Give them on the command line of the command that needs them, as here. **Never `export` them or put them in a `.env` file.** Either way they reach the vulnerable build at its next `make up`, which then stops falling back to its committed development secret, so one of M1's planted weaknesses (M1-N1) quietly disappears. [`learn/README.md`](learn/README.md#what-you-need-today) has the details.
 
 The lifecycle is runnable end to end, asserted, in both modes:
 
 ```bash
-export JWT_SECRET=<any-value> TOOLS_SECRET=<any-value>   # hardened mode refuses to start without them
-make attack   # every PoC × both modes, asserted (regression suite)
-make detect   # replays + probe sweep; measured detect-vs-miss matrices
+JWT_SECRET=<secret> TOOLS_SECRET=<secret> make attack   # every PoC × both modes, asserted (regression suite)
+JWT_SECRET=<secret> TOOLS_SECRET=<secret> make detect   # replays + probe sweep; measured detect-vs-miss matrices
 make faults   # a broken gate must never read as "control held" (hardened)
 ```
 
