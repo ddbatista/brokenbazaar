@@ -209,6 +209,7 @@ Answers to the knowledge check and to the challenges go in `learn/mN/SOLUTIONS.m
 
 - For each question, give the answer and say **why each wrong option is wrong**.
 - **Never restate how a bug was planted**: not the commit, not why a real developer would write it, not who wrote it. That is the finding's `ANSWER-KEY.md`. Link to it.
+- The citing and quoting rules apply here too. One exception: the model answer to a challenge that asks for code may give that code, if a test runs it through the challenge's `check_*.py`, so that it cannot go stale unseen. Any other procedure is described in words, with framed links.
 
 ## The knowledge check
 
