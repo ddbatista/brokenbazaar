@@ -128,7 +128,7 @@ Then:
 
 End an agent lab's section 5 with this sidebar. Fill in only the lab:
 
-> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". To put the shipped build back: `git stash`, then `make reset`.
+> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then `make reset`.
 
 An API lab uses the same sidebar with its middle replaced: *"Against your patch, the exploit exits 1 whenever nothing leaks. That shows this one input no longer works, not that your fix is correct."*
 
@@ -142,7 +142,7 @@ What makes this finding a regression test rather than a demo:
 - Explain why the markers matter. A bare exit code would let an exploit pass because an endpoint returned 404.
 - Run `make attack`, which runs every exploit in both modes and asserts each one, and find this lab's result in its output.
 
-**`[A]`** For an agent lab, run `make faults` against the hardened stack. Cite its `make faults` entry in [`attacks/README.md`](../attacks/README.md#amendment-m2-t7-d2-exploits-that-attack-the-agent) for what it breaks, rather than restating the list. Ask why a broken control must not look like a working one.
+**`[A]`** For an agent lab, run `make faults` against the hardened stack. Cite its `make faults` entry in [`attacks/README.md`](../attacks/README.md#amendment-m2-t7-d2-exploits-that-attack-the-agent) for what it breaks, rather than restating the list. Faults that a later module added run too: frame them as theirs to skip. Ask why a broken control must not look like a working one.
 
 ### 7. Detection exercise
 
@@ -150,7 +150,7 @@ What makes this finding a regression test rather than a demo:
 2. Cite the module's section of [`detections/README.md`](../detections/README.md) for the matrix and its honest result.
 3. Ask one question about the gap between the control and the rule, such as *"what does the rule see that the control never looks at?"*
 
-**`[A]`** Where the module has experiments in `experiments/`, cite their README and what they measured.
+**`[A]`** Where the module has experiments in `experiments/`, cite their README and what they measured. Where the README only points to a `RESULTS.md`, link that file for the results.
 
 ### 8. Independent challenges
 

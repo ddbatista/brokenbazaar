@@ -4,9 +4,9 @@
 
 The rest of this repo *demonstrates*. Each module has a threat model, an exploit, a control, a regression test, a detection and a writeup, all written for a reviewer who already knows the system. This directory *teaches* the same material. It adds a guide per module that tells you what to read, in what order, what to skip for now, and how to know when you are done.
 
-The guides change no product code. They point at files that already exist, and they quote only facts the attack and detection suites assert on every run, such as an `expected.json` marker or a gateway denial reason. A checker in this directory (not yet written) will confirm each quoted fact against those files, so that when the code changes, the check fails instead of the guide quietly going stale.
+The guides change no product code. They point at files that already exist, and they quote only facts the attack and detection suites assert on every run, such as an `expected.json` marker or a gateway denial reason. A checker for the whole track (not yet written) will confirm each quoted fact against those files, so that when the code changes, the check fails instead of the guide quietly going stale.
 
-**Status: being built.** This page describes the track as designed. The first module guide, [M2's](m2/README.md), is written: its labs, control demo, challenges and knowledge check. An agent has run it through as a learner, as a [smoke test](m2/PILOT.md), and the friction that run found is fixed; a human pilot is still to come. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
+**Status: being built.** This page describes the track as designed. The first module guide, [M2's](m2/README.md), is written: its labs, control demo, challenges and knowledge check. An agent has run it through as a learner, as a [smoke test](glossary.md#smoke-test) ([its record](m2/PILOT.md)), and the friction that run found is fixed; a human pilot is still to come. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
 
 ## What you will be able to do
 
