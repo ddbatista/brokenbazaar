@@ -6,7 +6,7 @@ The rest of this repo *demonstrates*. Each module has a threat model, an exploit
 
 The guides change no product code. They point at files that already exist, and they quote only facts the attack and detection suites assert on every run, such as an `expected.json` marker or a gateway denial reason. A checker in this directory (not yet written) will confirm each quoted fact against those files, so that when the code changes, the check fails instead of the guide quietly going stale.
 
-**Status: being built.** This page describes the track as designed. No module guide exists yet: M2's is written first. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
+**Status: being built.** This page describes the track as designed. The first module guide, [M2's](m2/README.md), has its labs and control demo written; its challenges and knowledge check come next. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
 
 ## What you will be able to do
 
@@ -55,7 +55,7 @@ The suggested order follows the trust boundaries outward from the API to the age
 |---|---|---|
 | M0 Foundation | none (guided threat modelling) | not yet written |
 | M1 Tenancy & Identity | [01](../attacks/01-cross-tenant-read/) · [02](../attacks/02-jwt-org-claim/) | not yet written |
-| M2 Agent & Tool Gateway | [03](../attacks/03-indirect-injection/) · [04](../attacks/04-ssrf-metadata/) · MCP01 control demo | being written: the reference guide |
+| M2 Agent & Tool Gateway | [03](../attacks/03-indirect-injection/) · [04](../attacks/04-ssrf-metadata/) · MCP01 control demo | [`m2/`](m2/README.md): labs written; challenges and knowledge check to come |
 | M3 Delegation & Confused Deputy | [05](../attacks/05-confused-deputy/) · [06](../attacks/06-policy-plane/) | not yet written |
 | M4a Marketplace (MCP) | [07](../attacks/07-tool-poisoning/) · [08](../attacks/08-rug-pull/) | not yet written |
 | M4b Skills (SKILL.md) | [09](../attacks/09-skill-injection/) · [10](../attacks/10-skill-ref-drift/) | not yet written |
@@ -75,15 +75,16 @@ Until a module's guide exists, its lab links above go to the raw material, which
 - **Go 1.25** on the host, for now, because `make migrate` and `make seed` run `go run` there. A later change moves them into a container and makes Go optional.
 
 ```bash
-make up && make migrate && make seed     # the vulnerable build: exploits exit 0
+make up && make migrate && make seed                     # the vulnerable build: exploits exit 0
 
-export JWT_SECRET=<any-value> TOOLS_SECRET=<any-value>
-make harden                              # the hardened build: the same exploits exit 1
+JWT_SECRET=<secret> TOOLS_SECRET=<secret> make harden    # the hardened build: the same exploits exit 1
 ```
 
-Run `make migrate` and `make seed` once per fresh stack. `make harden` keeps the database, and `make down` removes it. Running either command a second time against the same database fails today; a later change makes both safe to repeat.
+Each secret can be any value of **at least 8 characters**: M2's leak check refuses shorter ones. `make attack` and `make detect` run both builds in one go, so they need the two secrets the same way, on their own command line.
 
-Do **not** put those secrets in a `.env` file. Compose loads `.env` in both modes, so the vulnerable build would pick the secrets up too and quietly stop behaving like the vulnerable build, which breaks M1's labs. Export them in your shell instead.
+Run `make migrate` and `make seed` once per fresh stack. `make up` and `make harden` switch between the builds and keep the database, and `make down` removes it. Running either command a second time against the same database fails today; a later change makes both safe to repeat.
+
+Give the secrets on the command line, as above. Do **not** `export` them in your shell, and do not put them in a `.env` file. Either way they would reach the vulnerable build too, the next time you run `make up`, and it would quietly stop behaving like the vulnerable build: one of M1's planted weaknesses disappears.
 
 No lab needs a model API key or an account anywhere: the agent in every lab runs a deterministic scripted model. The first `make up` downloads base images. Whether everything works with the network off after that has not been verified yet.
 
