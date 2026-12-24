@@ -6,7 +6,7 @@ The rest of this repo *demonstrates*. Each module has a threat model, an exploit
 
 The guides change no product code. They point at files that already exist, and they quote only facts the attack and detection suites assert on every run, such as an `expected.json` marker or a gateway denial reason. A checker in this directory (not yet written) will confirm each quoted fact against those files, so that when the code changes, the check fails instead of the guide quietly going stale.
 
-**Status: being built.** This page describes the track as designed. The first module guide, [M2's](m2/README.md), has its labs and control demo written; its challenges and knowledge check come next. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
+**Status: being built.** This page describes the track as designed. The first module guide, [M2's](m2/README.md), is written: its labs, control demo, challenges and knowledge check. It has not yet been tried by an agent's smoke test or a human pilot. The setup notes under [What you need today](#what-you-need-today) describe the repo as it is now, and they change when the local-setup work lands.
 
 ## What you will be able to do
 
@@ -55,7 +55,7 @@ The suggested order follows the trust boundaries outward from the API to the age
 |---|---|---|
 | M0 Foundation | none (guided threat modelling) | not yet written |
 | M1 Tenancy & Identity | [01](../attacks/01-cross-tenant-read/) · [02](../attacks/02-jwt-org-claim/) | not yet written |
-| M2 Agent & Tool Gateway | [03](../attacks/03-indirect-injection/) · [04](../attacks/04-ssrf-metadata/) · MCP01 control demo | [`m2/`](m2/README.md): labs written; challenges and knowledge check to come |
+| M2 Agent & Tool Gateway | [03](../attacks/03-indirect-injection/) · [04](../attacks/04-ssrf-metadata/) · MCP01 control demo | [`m2/`](m2/README.md): written; smoke test and pilot to come |
 | M3 Delegation & Confused Deputy | [05](../attacks/05-confused-deputy/) · [06](../attacks/06-policy-plane/) | not yet written |
 | M4a Marketplace (MCP) | [07](../attacks/07-tool-poisoning/) · [08](../attacks/08-rug-pull/) | not yet written |
 | M4b Skills (SKILL.md) | [09](../attacks/09-skill-injection/) · [10](../attacks/10-skill-ref-drift/) | not yet written |
