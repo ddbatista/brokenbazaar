@@ -12,6 +12,11 @@ is not. Those two categories have different rules.
 > **BrokenBazaar is a deliberately vulnerable application, published as a security learning resource
 > for security practitioners.** Localhost only. Never point it at real credentials or data.
 
+**Vocabulary is defined once, in [`learn/glossary.md`](learn/glossary.md).** Use its terms as it
+defines them. If a term you need is missing, or the code uses one differently, fix the glossary in
+the same PR rather than defining the term somewhere else: two glossaries drift for the same reason
+two rule files do. The glossary is not a hardened zone.
+
 ---
 
 ## Hardened zones — do not modify
