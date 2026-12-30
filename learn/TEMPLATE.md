@@ -130,7 +130,7 @@ End an agent lab's section 5 with this sidebar. Fill in only the lab:
 
 > **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then `make reset`.
 
-An API lab uses the same sidebar with its middle replaced: *"Against your patch, the exploit exits 1 whenever nothing leaks. That shows this one input no longer works, not that your fix is correct."*
+An API lab uses the same sidebar with its middle replaced. Say what makes that lab's exploit exit 1 against a patch, and end with *"That shows this one input no longer works, not that your fix is correct."* Read the exploit to find out: the two API exploits accept different things as a refusal, and a patch that refuses in another way makes one of them exit 2.
 
 Until `make reset` exists, write *"`git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](README.md#what-you-need-today)"*, and switch to the sentence above when it lands.
 
