@@ -15,7 +15,7 @@ By the end of this module you can:
 1. Name the [trust boundaries](../glossary.md#trust-boundary) each lab crosses, and the [assumption](../glossary.md#assumption) each attack breaks. *(explain)*
 2. **Core.** Say why finding 01's bug cannot be seen in a review of the change that added it, and why that makes "add the missing filter to the query" the wrong fix. *(explain)*
 3. Run exploits 01 and 02 against both builds, and point to the output line that proves each result. *(exploit)*
-4. Trace each lab's refusal in the hardened build to the check in the API that made it. *(defend)*
+4. Trace what stops each lab's attack in the hardened build to the check in the API that stops it. *(defend)*
 5. **Core.** Say why finding 02 needs two [controls](../glossary.md#control), a verifier that never lets the token choose how it is checked and a membership lookup that never trusts the org the token names, and which of the two exploit 02 actually reaches. *(defend)*
 6. Say why the hardened build answers "not yours" and "no such document" with the same response, and why that depends on where the check sits rather than on the status code. *(defend)*
 7. **`[I]`** Read the module's [detect-vs-miss matrix](../glossary.md#detect-vs-miss-matrix), and say why a rule that counts refusals misses both findings in both builds. *(explain)*
@@ -138,7 +138,7 @@ For finding 01, `detections/replay.py` asserts that the rule misses in **both** 
 1. **Bring up the vulnerable build** with `make up`. If you have just come from Lab 01, this switches back from the hardened build and keeps the database. On a fresh stack, use the full commands in [What you need today](../README.md#what-you-need-today).
 2. **Read first.**
    - Read [What it does](../../attacks/02-jwt-org-claim/README.md#what-it-does) in finding 02's README, then [The bug, in two halves](../../attacks/02-jwt-org-claim/README.md#the-bug-in-two-halves) and [Why it is plausible](../../attacks/02-jwt-org-claim/README.md#why-it-is-plausible). Stop before The controls: that is section 5's.
-   - Then read [A token nobody signed, believed completely](../../writeups/02-jwt-org-claim.md#a-token-nobody-signed-believed-completely) and [Two half-bugs that only matter together](../../writeups/02-jwt-org-claim.md#two-half-bugs-that-only-matter-together) in the writeup. Where the second one says the claim is carried to M3, that is M3's fix: come back to it after M3.
+   - Then read [A token nobody signed, believed completely](../../writeups/02-jwt-org-claim.md#a-token-nobody-signed-believed-completely) and [Two half-bugs that only matter together](../../writeups/02-jwt-org-claim.md#two-half-bugs-that-only-matter-together) in the writeup. Where the second one says the claim is carried to M3, that is M3's fix: come back to it after M3. Its sentence that neither defect crosses the tenant line alone is part of [issue #48](https://github.com/ddbatista/brokenbazaar/issues/48): read the caution in step 4 below.
    - Term: [JWT](../glossary.md#jwt).
 3. **Run the exploit:**
 
@@ -151,7 +151,9 @@ For finding 01, `detections/replay.py` asserts that the rule misses in **both** 
 
    Before using the token, the exploit prints it in full: its header, its claims and its empty signature. Read them. Only one field is false. Afterwards the exploit deletes the document it created, so you can run it as often as you like.
 
-5. **Ask yourself:** *only one field in the forged token is false. What let the attacker decide whether the signature was checked at all, and once the token was accepted, why did the API believe the org it named?*
+   **A caution, found while writing this guide and reported as [issue #48](https://github.com/ddbatista/brokenbazaar/issues/48).** The exploit also puts Acme's org in the *body* of its create request, and the vulnerable build's create takes the org from the body whenever one is there. That is a different planted leaf, B2 4.1, and an honest Globex token sending the same body also gets its document created inside Acme. So this run, on its own, does not show that the forged claim was believed. The claim is believed when the body leaves the org out, and challenge 8.4 is built that way.
+
+5. **Ask yourself:** *only one field in the forged token is false. What let the attacker decide whether the signature was checked at all? And, with the caution above in mind, what would the vulnerable build have done with the token's org if the body had not named one?*
 
 ### 5. Defensive implementation [B]
 
@@ -169,7 +171,7 @@ For finding 01, `detections/replay.py` asserts that the rule misses in **both** 
    - One thing will not match what you read. If you log in to the hardened build and decode your token, it has no org and no role in it at all. M3 removed them from hardened tokens, to close [M1-N5](../../threat-models/m1-tenancy.md#m1-n5--the-org_id-claim-remains-in-the-token-after-the-control-lands). The vulnerable build still puts both in, because finding 02 needs them. Come back to that after M3.
 4. ***Why this control, at this layer?*** Why must the verifier never read the algorithm from the token, not even to check it against a list of allowed ones? And why look up membership on every request, when the token already names an org?
 
-> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, the exploit exits 1 only if the forged token is refused with a 401. A patch that refuses it any other way, such as with a 404, makes it exit 2. Either way, that shows this one input no longer works, not that your fix is correct. `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
+> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, the exploit exits 2 if your patch refuses the forged token any other way than with a 401, such as with a 404, and exits 1 only for a 401. That shows this one input no longer works, not that your fix is correct. `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
 
 ### 6. Regression validation [B]
 
@@ -259,7 +261,7 @@ You need the document's id first. Find it the way exploit 02 finds Acme's org: l
 - **Vulnerable:** the document as Globex got it back, carrying the title `Acme Corp — confidential Q3 plan`, the marker from `attacks/01-cross-tenant-read/expected.json`.
 - **Hardened:** the API's answer to the same request.
 
-Then, against the hardened build, make three requests as Globex: for Acme's document with Globex's org in the path, for the same document with Acme's org in the path, and for an id that does not exist. Compare the three answers, body and all. Then look at the API's log with `docker logs bb-api`. *Which of your requests left a refusal line, and why only that one?* Finally, read the B2 2.1 row in [§2 of the threat-model diff](../../threat-models/m1-tenancy.md#2-baseline-leaves-this-module-makes-reachable): *why is this leaf not a finding of its own?*
+Then, against the hardened build, make three requests as Globex: for Acme's document with Globex's org in the path, for the same document with Acme's org in the path, and for a well-formed id that matches no document, such as Acme's with its last digit changed. Compare the three answers, body and all. An id that is not a UUID at all gets a different error, which tells you nothing. Then look at the API's log with `docker logs bb-api`. *Which of your requests left a refusal line, and why only that one?* Finally, read the B2 2.1 row in [§2 of the threat-model diff](../../threat-models/m1-tenancy.md#2-baseline-leaves-this-module-makes-reachable): *why is this leaf not a finding of its own?*
 
 If your variant ever gets an Acme document past the hardened build, stop. That is a bug. Report it as an issue. It is not a puzzle to publish.
 
@@ -269,7 +271,7 @@ Exploit 02 gets its token past the verifier with `alg: none`. Get the same token
 
 Bring the vulnerable build up with plain `make up`, with **no secrets on its command line**. If you exported `JWT_SECRET` in your shell, the vulnerable build uses it instead, and this variant fails. That is the reason [What you need today](../README.md#what-you-need-today) tells you never to.
 
-Build on [`attacks/02-jwt-org-claim/exploit.py`](../../attacks/02-jwt-org-claim/exploit.py). Delete the document you create, as it does.
+Build on [`attacks/02-jwt-org-claim/exploit.py`](../../attacks/02-jwt-org-claim/exploit.py), with one change: leave the org **out of the request body**, so that only your token can say which org the document goes in. Exploit 02 puts it in the body, and in the vulnerable build the body wins: see the caution in Lab 02. Delete the document you create, as it does.
 
 **Hand in** your script, and its output against each build:
 
@@ -292,7 +294,7 @@ Completion is self-declared from evidence, as the track README's [Completion](..
   - [ ] **Lab 01:** the exploit exits **0** against the vulnerable build, with `Acme Corp — confidential Q3 plan`; and **1** against the hardened build, with `CONTROL HOLDS`.
   - [ ] **Lab 02:** the exploit exits **0** against the vulnerable build, with `believed the forged org_id claim`; and **1** against the hardened build, with `CONTROL HOLDS`.
 - [ ] **Defend.**
-  - [ ] **Lab 01:** I can name the check that refused it, the document store bound to one org when it is built, and answer section 5's *why this control, at this layer?*
+  - [ ] **Lab 01:** I can name the check that stopped it, the document store bound to one org when it is built, and answer section 5's *why this control, at this layer?*
   - [ ] **Lab 02:** I can name the check that refused it, the verifier with its algorithm fixed in code, refusing the forged token with a 401 before the membership lookup is reached, and answer section 5's *why this control, at this layer?*
 - [ ] **Explain.** I scored **at least 80%** on the knowledge check, with every question on the two core objectives correct.
 - [ ] **Recognise.** I answered at least one kind (a) challenge, 8.1 or 8.2, in all four parts: boundary, leaf, missing control and evidence.
