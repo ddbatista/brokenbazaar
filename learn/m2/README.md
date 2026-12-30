@@ -95,10 +95,10 @@ For where each lab sits in the threat tree, read [§2 of M2's threat-model diff]
    - Then read [The control: the agent still tries](../../writeups/03-indirect-injection.md#the-control-the-agent-still-tries) in the writeup. Skip its last paragraph, which is M3's. Then read [The label is for the gate](../../writeups/03-indirect-injection.md#the-label-is-for-the-gate): it describes the [provenance](../glossary.md#provenance) check, which runs after the allowlist and the address check, and which this exploit never reaches. Ask yourself why it is there anyway.
    - The code. Compare the two agent executors, [`app/agent/executor_vulnerable.go`](../../app/agent/executor_vulnerable.go) and [`app/agent/executor_hardened.go`](../../app/agent/executor_hardened.go): one contains tool code, and the other can only ask the gateway. Skip the hardened executor's skill-loading parts, which are M4b's.
    - In the gateway's request handler, [`gateway/gate.py`](../../gateway/gate.py), follow one call through the order §1 described: decide, record, then run. Skip the session-authority lookup, which is M3's, and anything about MCP servers or skills, which is M4a's and M4b's: come back to them after those modules.
-   - The policy is [`gateway/policy/policy.rego`](../../gateway/policy/policy.rego), in a [hardened zone](../../AGENTS.md): read it, never edit it. M2's checks are the three on `http_fetch` near the end. The checks before them arrived in M3, M4a and M4b, so come back to them after those modules.
+   - The policy is [`gateway/policy/policy.rego`](../../gateway/policy/policy.rego), in a [hardened zone](../../AGENTS.md): read it, never edit it. M2's checks are the three on `http_fetch` near the end. The checks before them arrived in M3, M4a and M4b, so come back to them after those modules. The comments number the checks as legs, and the pages above use the same numbers. Later modules added legs with numbers like 4.5 and 6.5 rather than renumbering, so match a leg by its comment's number or by its reason, never by counting its position in the list near the end of the file that fixes the order the legs are reported in.
 4. ***Why this control, at this layer?*** Why does the decision sit in a separate service the agent cannot reach, rather than in a check inside the agent before it runs the tool?
 
-> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
+> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
 
 ### 6. Regression validation [B]
 
@@ -114,9 +114,9 @@ JWT_SECRET=<secret> TOOLS_SECRET=<secret> make attack
 
 It leaves the hardened build running.
 
-Find finding 03's result in each mode's output.
+Find finding 03's line in each mode's output. The suite prints only PASS or FAIL for each exploit: PASS means the exit code and every marker in `expected.json` matched what that mode demands.
 
-**`[A]`** Run `make faults` against the hardened stack. It breaks the gate in several ways, listed under `make faults` in [the attack contract's M2 amendment](../../attacks/README.md#amendment-m2-t7-d2-exploits-that-attack-the-agent), and every agent exploit must exit **2** under each fault. Skip the fault on the authority route: that one is M3's. Why must a broken control never look like a working one? What would CI have told you if exploit 03 exited 1 with the policy engine removed?
+**`[A]`** Run `make faults` against the hardened stack. It breaks the gate in several ways, listed under `make faults` in [the attack contract's M2 amendment](../../attacks/README.md#amendment-m2-t7-d2-exploits-that-attack-the-agent), and every agent exploit must exit **2** under each fault. Skip the fault on the authority route: that one is M3's. The run also breaks things later modules added, so it lists more faults than the amendment does. Skip those too: they belong to M4a and M4b. Why must a broken control never look like a working one? What would CI have told you if exploit 03 exited 1 with the policy engine removed?
 
 ### 7. Detection exercise [I]
 
@@ -132,7 +132,7 @@ For finding 03's injection, `detections/replay_agent.py` asserts that the rules 
 
 **Ask yourself:** *in vulnerable mode nothing denied the call, and both rules still fired. What does a rule that reads the call's inputs see that a rule counting refusals never does? And `untrusted-fetch` relies on the platform's provenance labels: when would it go blind?*
 
-**`[A]`** A scripted model makes detect-vs-miss a fixed fact rather than a rate. Two experiments ran the attack against real models, outside CI: [03](../../experiments/03-injection-compliance/README.md) and [03b](../../experiments/03b-injection-compliance-glm/README.md). Read each README's results, and then [“Real models refuse.” Measured, and beside the point](../../writeups/03-indirect-injection.md#real-models-refuse-measured-and-beside-the-point) in the writeup. Why doesn't a model that declined every time weaken the finding?
+**`[A]`** A scripted model makes detect-vs-miss a fixed fact rather than a rate. Two experiments ran the attack against real models, outside CI: [03](../../experiments/03-injection-compliance/README.md) and [03b](../../experiments/03b-injection-compliance-glm/README.md). Read each experiment's results, which are in its `RESULTS.md` ([03](../../experiments/03-injection-compliance/RESULTS.md), [03b](../../experiments/03b-injection-compliance-glm/RESULTS.md)), not in the README, and then [“Real models refuse.” Measured, and beside the point](../../writeups/03-indirect-injection.md#real-models-refuse-measured-and-beside-the-point) in the writeup. Why doesn't a model that declined every time weaken the finding?
 
 ## Lab 04 — SSRF to the cloud metadata server through the agent's fetch tool
 
@@ -164,7 +164,7 @@ For finding 03's injection, `detections/replay_agent.py` asserts that the rules 
 2. **The evidence.** This marker from `attacks/04-ssrf-metadata/expected.json` proves the result:
    - `gateway denied: resolved_address_denied`
 
-   As in Lab 03, the exploit reads it from the gateway's record, `gateway.jsonl`. Once you have traced the control in step 3, name the denying leg. Here is a clue: the metadata host's name is on the allowlist, deliberately, standing in for an operator's mistake. So the allowlist passed it. What did the gateway check that the allowlist did not?
+   As in Lab 03, the exploit reads it from the gateway's record, `gateway.jsonl`. Once you have traced the control in step 3, name the denying leg. Here is a clue: the metadata host's name is on the allowlist, deliberately, standing in for an operator's mistake. So the allowlist passed it. What did the gateway check that the allowlist did not? One difference from a real cloud: the lab's fake metadata server has an ordinary private address on the Docker network, not the link-local address a cloud's metadata server has. The gateway refuses both kinds.
 
    The redirect variant is refused too, at an earlier check, because the attacker's host is not on the allowlist. The exploit prints that line for context and does not assert it.
 3. **Trace the control.**
@@ -173,7 +173,7 @@ For finding 03's injection, `detections/replay_agent.py` asserts that the rules 
    - The code. In the gateway's fetcher, [`gateway/tools/fetch.py`](../../gateway/tools/fetch.py), follow one fetch from the hostname to the connection: where the name is resolved, what is checked, and which address the connection goes to. Then find the fetch in [`app/agent/executor_vulnerable.go`](../../app/agent/executor_vulnerable.go) and see what it checks, and what follows a redirect.
 4. ***Why this control, at this layer?*** Why check the resolved address, and why must the fetcher connect to the address it checked rather than look the name up again?
 
-> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
+> **`[A]` Patch it yourself (optional).** You can write your own fix in place of the shipped one, but the exploit cannot grade it. Against your patch, expect the exploit to exit **2**, an operational error. It reports "control held" only when the gateway refused the call for the exact reason the shipped control gives, because a block nobody can explain must never read as "control held". `make harden` rebuilds the images, so the build you test contains your patch. To put the shipped build back: `git stash`, then bring the stack back up from scratch with `make down` and the commands in [What you need today](../README.md#what-you-need-today).
 
 ### 6. Regression validation [B]
 
@@ -203,7 +203,7 @@ There is no exploit here. MCP01 is a [control](../glossary.md#control) with no f
 
 **Where it sits.** The gateway [redacts](../glossary.md#redaction) each record's arguments as it writes it, in [`gateway/redact.py`](../../gateway/redact.py). The list of what counts as a secret is [`gateway/policy/redact.json`](../../gateway/policy/redact.json), in a hardened zone: read it, never edit it.
 
-You have already produced records to look at. Run `docker compose exec gateway grep -e egress_not_allowlisted -e resolved_address_denied /audit/gateway.jsonl` to see the refused calls from Lab 03 and Lab 04, and look at what each record kept of the call.
+You have already produced records to look at. Run `docker compose exec gateway grep -e egress_not_allowlisted -e resolved_address_denied /audit/gateway.jsonl` to see the refused calls from Lab 03 and Lab 04, and look at what each record kept of the call. Expect more than two records. The audit trail survives a switch between builds, and `make attack` and `make detect` made the same calls, so you see one record for every refused call any of them made. One of each kind is enough.
 
 **Ask yourself:** *who reads an audit trail, and what could they do with a credential if one were in there?*
 
@@ -256,7 +256,7 @@ The assistant reads the user's ten newest emails and writes a summary of them.
   newsletters keep their logos.
 ```
 
-**Hand in** four parts: the [boundary](../glossary.md#trust-boundary) crossed, the threat-tree [leaf](../glossary.md#leaf), the missing [control](../glossary.md#control), and the evidence that would prove it. For the leaf, use [B4 in the baseline threat model](../../threat-models/v0-baseline.md#b4--agent--untrusted-content). Read its tree. Skip the requirements table until you have an answer, because it names the control.
+**Hand in** four parts: the [boundary](../glossary.md#trust-boundary) crossed, the threat-tree [leaf](../glossary.md#leaf), the missing [control](../glossary.md#control), and the evidence that would prove it. For the leaf, use [B4 in the baseline threat model](../../threat-models/v0-baseline.md#b4--agent--untrusted-content). Read its tree, and stop at the requirements table that follows it until you have an answer, because the table names the control.
 
 Then ask yourself: *would M2's gateway have stopped this? Why not?*
 
@@ -314,7 +314,7 @@ If your variant ever gets a credential past the hardened build, stop. That is a 
 
 ## 9. Knowledge assessment [B]
 
-The knowledge check is [`assessment.md`](assessment.md), in this directory: 10 multiple-choice questions, each mapped to an objective in section 1. The bar is **at least 8 of 10, with every question on objectives 2 and 4 correct**, because those are the core objectives. Answers are in [SOLUTIONS.md](SOLUTIONS.md).
+The knowledge check is [`assessment.md`](assessment.md), in this directory: 10 multiple-choice questions, each mapped to an objective in section 1. The bar is **at least 8 of 10, with every question on objectives 2 and 4 correct**, because those are the core objectives. Each question names its objective: the core ones are questions 2, 3, 5 and 6. Answers are in [SOLUTIONS.md](SOLUTIONS.md).
 
 ## Completion checklist
 
